@@ -1,0 +1,91 @@
+/* ═══ АФК-комната: стили ═══
+   Сцена — один SVG. Стена вырезана маской, дыра = окно, сквозь неё виден живой #range. */
+
+#afk-root{position:fixed;inset:0;z-index:9000;display:none;overflow:hidden;background:transparent;
+  font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;-webkit-user-select:none;user-select:none;
+  -webkit-tap-highlight-color:transparent}
+#afk-root.afk-open{display:block}
+
+/* на время АФК игровое поле должно быть видно под оверлеем */
+body.afk-active #range{visibility:visible!important;opacity:1!important}
+
+/* сцена 3:4 по центру; всё вокруг затемняется тенью, а окно внутри остаётся прозрачным */
+#afk-stage{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);
+  width:min(100vw,75vh);aspect-ratio:3/4;box-shadow:0 0 0 200vmax #0b090e}
+@supports (height:100dvh){#afk-stage{width:min(100vw,75dvh)}}
+#afk-stage svg{display:block;width:100%;height:100%}
+
+#afk-exit {
+    /* Переопределяем позицию: в меню кнопка внизу, а нам нужна вверху */
+    position: absolute;
+    top: max(12px, env(safe-area-inset-top));
+    bottom: auto; 
+    left: max(10px, calc(50vw - 250px));
+    z-index: 100;
+    
+    /* Сбрасываем лишнее, чтобы не конфликтовать с modern2.css */
+    padding: 0;
+    margin: 0;
+    background: rgba(30, 38, 52, .82);
+    color: #fff;
+    border: 1px solid rgba(255, 255, 255, .16);
+    box-shadow: 0 6px 18px rgba(0, 0, 0, .45);
+    -webkit-backdrop-filter: blur(10px);
+    backdrop-filter: blur(10px);
+    width: 46px; 
+    height: 46px;
+    border-radius: 50%;
+    display: flex; 
+    align-items: center; 
+    justify-content: center;
+    cursor: pointer;
+    touch-action: manipulation;
+    transition: transform .12s ease, background .2s ease;
+}
+
+#afk-exit:active {
+    transform: scale(0.9);
+    background: rgba(60, 76, 104, 0.9);
+}
+
+/* кнопки на корпусе радио */
+.afk-btn{cursor:pointer;outline:none;touch-action:manipulation}
+.afk-btn .face{fill:#f2e3c6;stroke:#00000040;stroke-width:1.5}
+.afk-btn text{font:700 12px system-ui,sans-serif;fill:#4a2c1d;pointer-events:none}
+.afk-btn path{fill:none;stroke:#4a2c1d;stroke-width:2;stroke-linecap:round;pointer-events:none}
+.afk-btn:hover .face{fill:#fff3d8}
+.afk-btn:active{transform:translateY(1.5px)}
+.afk-btn:focus-visible .face{stroke:#ffd27a;stroke-width:3}
+
+#afk-t1{font:700 15px system-ui,sans-serif;fill:#8ff0c4}
+#afk-t2{font:9.5px system-ui,sans-serif;fill:#5fb391}
+.afk-pip{fill:#5a3a22}
+.afk-pip.on{fill:#ffcf7a}
+#afk-led{fill:#5a3a22}
+#afk-led.on{fill:#8ff0c4;filter:drop-shadow(0 0 3px #8ff0c4)}
+
+/* Человек, рука, кружка и пар анимируются из afk.js (атрибуты SVG), CSS для них не нужен. */
+
+/* ═══ Переключатель режима и новогодний режим ═══ */
+#afk-mode{
+  position:absolute;top:max(12px, env(safe-area-inset-top));
+  right:max(10px, calc(50vw - 250px));z-index:100;
+  height:46px;padding:0 16px;margin:0;border-radius:23px;
+  font:600 14px system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;white-space:nowrap;
+  background:rgba(30,38,52,.82);color:#fff;border:1px solid rgba(255,255,255,.16);
+  box-shadow:0 6px 18px rgba(0,0,0,.45);
+  -webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);
+  cursor:pointer;touch-action:manipulation;transition:transform .12s ease, background .2s ease;
+}
+#afk-mode:active{transform:scale(.94);background:rgba(60,76,104,.9)}
+
+/* новогодние элементы скрыты в обычном режиме */
+#afk-root .ny{display:none}
+#afk-root.afk-ny .ny{display:inline}
+
+/* перекраска свитера: синий → красный */
+#afk-root.afk-ny .sw-main{fill:#b53a3a}
+#afk-root.afk-ny .sw-dark{stroke:#8d2a2e}
+#afk-root.afk-ny .sw-arm{stroke:#c44a4a}
+#afk-root.afk-ny .sw-arm-f{fill:#c44a4a}
+#afk-root.afk-ny .sw-far{stroke:#7e2f35}

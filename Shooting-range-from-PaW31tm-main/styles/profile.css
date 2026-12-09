@@ -783,3 +783,71 @@ body[data-bg="light"] .picker-item.active{
     linear-gradient(180deg, #3a1030 0%, #5a2050 100%);
   border-color: #7a3a6a;
 }
+/* ═══════════════════════════════════════════════════════════════
+   ПОЛ ИГРОКА — значок, выбор, приватность
+   ═══════════════════════════════════════════════════════════════ */
+.profile-gender{
+  display: inline-block;
+  margin-top: 5px;
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: .3px;
+  border: 1px solid transparent;
+}
+.profile-gender.hidden{ display: none !important; }
+.profile-gender.male  { color: #8fc8ff; background: rgba(90,167,255,.14); border-color: rgba(90,167,255,.45); }
+.profile-gender.female{ color: #ff9fcf; background: rgba(255,110,185,.14); border-color: rgba(255,110,185,.45); }
+.profile-gender.is-hidden{ opacity: .8; border-style: dashed; }
+
+.gender-note{
+  margin: -6px 0 16px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: #8893a3;
+  text-align: center;
+}
+.gender-grid{
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+.menu-card .gender-opt{
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  padding: 22px 8px 18px;
+  border-radius: 18px;
+  background: #11161e;
+  border: 2px solid #2a3039;
+  color: #fff;
+  transition: border-color .15s ease, box-shadow .15s ease, transform .1s ease;
+}
+.gender-opt:active{ transform: scale(.96); }
+.gender-opt .gender-ico{ font-size: 48px; line-height: 1; }
+.gender-opt .gender-name{ font-size: 14px; font-weight: 900; letter-spacing: .3px; }
+.gender-opt[data-gender="male"] .gender-ico{ color: #6fb6ff; }
+.gender-opt[data-gender="female"] .gender-ico{ color: #ff7fc0; }
+.menu-card .gender-opt.active{
+  border-color: #ffd23c;
+  box-shadow: 0 0 14px rgba(255,210,60,.5);
+}
+#genderSave{
+  margin-top: 16px;
+  background: linear-gradient(135deg, #4a7c3a, #2f5a25);
+}
+#genderSave:disabled{ opacity: .45; cursor: not-allowed; }
+
+.privacy-block .setting small{ line-height: 1.35; display: block; margin-top: 3px; }
+
+/* значок пола в рейтинге */
+.rating-gender{ font-weight: 900; margin-right: 2px; }
+.rating-gender.male{ color: #6fb6ff; }
+.rating-gender.female{ color: #ff7fc0; }
+
+body[data-bg="light"] .menu-card .gender-opt{ background: #d0d6de; border-color: #a8b0ba; color: #111; }
+body[data-bg="light"] .menu-card .gender-opt.active{ border-color: #c99a00; }
+body[data-bg="light"] .gender-note{ color: #5a6470; }

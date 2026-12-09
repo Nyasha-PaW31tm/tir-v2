@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>АФК — тест сцены</title>
+<link rel="stylesheet" href="styles/afk.css">
+<style>
+  html,body{margin:0;height:100%;background:#000;font-family:system-ui,sans-serif}
+  /* имитация вашего #range с анимированным фоном; в игре это настоящий #range */
+  #range{position:fixed;inset:0;overflow:hidden;
+    background:linear-gradient(#0b1a3a,#24406b 60%,#6f8fb5)}
+  #range::before{content:"";position:absolute;inset:0;
+    background:radial-gradient(2px 2px at 20% 30%,#fff,transparent),radial-gradient(2px 2px at 60% 20%,#fff,transparent),
+               radial-gradient(1.5px 1.5px at 80% 45%,#fff,transparent),radial-gradient(2px 2px at 40% 55%,#fff,transparent);
+    animation:tw 3s ease-in-out infinite alternate}
+  @keyframes tw{from{opacity:.3}to{opacity:1}}
+  #demo-open{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:1;
+    padding:14px 24px;font-size:17px;border:0;border-radius:12px;background:#f2e3c6;cursor:pointer}
+  body.afk-active #demo-open{display:none}
+</style>
+</head>
+<body>
+<div id="range"></div>
+<button id="demo-open" type="button" onclick="AfkRoom.open()">Открыть АФК</button>
+
+<!-- заглушка Storage только для теста; в игре используется ваш настоящий -->
+<script>
+  window.Storage = {
+    get:(k,d)=>{try{const v=localStorage.getItem(k);return v===null?d:v}catch(e){return d}},
+    set:(k,v)=>{try{localStorage.setItem(k,v)}catch(e){}},
+    getVolume:()=>70
+  };
+</script>
+<script src="js/UI/lounge_radio.js"></script>
+<script src="js/UI/afk.js"></script>
+</body>
+</html>

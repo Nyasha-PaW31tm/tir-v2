@@ -1,0 +1,79 @@
+/* ═══════════════════════════════════════════════════════════════
+   РЕАЛИЗМ — шкала кислорода, виньетка, кнопка дыхания
+   ═══════════════════════════════════════════════════════════════ */
+
+#o2Bar{
+  position: absolute;
+  top: 50px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(46%, 220px);
+  display: none;
+  align-items: center;
+  gap: 6px;
+  z-index: 13;
+  pointer-events: none;
+}
+body.realism-on #o2Bar{ display: flex; }
+
+#o2Bar .o2-ico{ font-size: 14px; line-height: 1; }
+#o2Bar .o2-track{
+  position: relative;
+  flex: 1;
+  height: 9px;
+  border-radius: 6px;
+  overflow: hidden;
+  background: rgba(0,0,0,.55);
+  border: 1px solid rgba(255,255,255,.18);
+}
+#o2Bar .o2-fill{
+  width: 100%;
+  height: 100%;
+  transform-origin: left center;
+  background: linear-gradient(90deg, #3fbf6a, #8ee07a);
+  will-change: transform;
+}
+#o2Bar.low  .o2-fill{ background: linear-gradient(90deg, #d9a11f, #ffd23c); }
+#o2Bar.crit .o2-fill{ background: linear-gradient(90deg, #c4382f, #ff6b5a); animation: o2Blink .45s ease-in-out infinite alternate; }
+#o2Bar.gasp .o2-fill{ background: #8a1e1e; }
+#o2Bar.gasp .o2-track{ border-color: #ff5a5a; animation: o2Blink .35s ease-in-out infinite alternate; }
+
+#o2Bar .o2-txt{
+  min-width: 0;
+  font-size: 10px;
+  font-weight: 900;
+  color: #ff8a8a;
+  text-shadow: 0 1px 3px #000;
+  white-space: nowrap;
+}
+@keyframes o2Blink{ from{ opacity: .55; } to{ opacity: 1; } }
+
+/* Виньетка: сужение при задержке, красный пульс при одышке */
+#realismVig{
+  position: absolute;
+  inset: 0;
+  z-index: 11;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity .25s ease;
+  background: radial-gradient(ellipse at 50% 55%, transparent 40%, rgba(0,0,0,.6) 100%);
+}
+#realismVig.hold{ opacity: 1; }
+#realismVig.gasp{
+  opacity: 1;
+  background: radial-gradient(ellipse at 50% 55%, transparent 30%, rgba(190,20,20,.55) 100%);
+  animation: o2Blink .6s ease-in-out infinite alternate;
+}
+
+/* Кнопка ВЫСТРЕЛ в режиме «Реализм» */
+body.realism-on .controls #fire.holding{
+  background: #2f6aa8;
+  box-shadow: 0 0 18px rgba(80,150,230,.6);
+}
+body.realism-on .controls #fire.gasping{
+  background: #8a2a2a;
+}
+
+@media (prefers-reduced-motion: reduce){
+  #o2Bar .o2-fill, #o2Bar .o2-track, #realismVig.gasp{ animation: none; }
+}

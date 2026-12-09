@@ -1,0 +1,85 @@
+/* ═══════════════════════════════════════════════════════════════
+   MINIGAMES.CSS — широкая плитка в главном меню + экран мини-игр
+   Подключать после modern2.css.
+   Положить: styles/minigames.css
+   ═══════════════════════════════════════════════════════════════ */
+
+/* Плитка «Мини-игры» — на всю ширину сетки (ряды: 1 / 2 / 3 / 2) */
+#screenMain .menu-btn.full{
+  grid-column: span 6;
+  flex-direction: row;
+  gap: 10px;
+  padding: 14px 10px;
+  font-size: 14px;
+}
+#screenMain .menu-btn.full .mt-ico{ width: 38px; height: 38px; font-size: 20px; }
+
+/* Кнопка «Мини-игры» стоит прямо под «ИГРАТЬ», вне сетки */
+#screenMain .menu-card > .menu-btn.full{
+  width: 100%; margin: -6px 0 14px; box-sizing: border-box;
+}
+
+/* Экран */
+#screenMinigames .menu-card{ text-align: left; }
+#screenMinigames .settings-title{ text-align: center; }
+#screenMinigames .beta{ display: block; text-align: center; }
+#backFromMinigames{ display: none !important; }   /* вместо неё — липкая стрелка */
+
+.mg-list{
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 6px;
+}
+
+#mgList .mg-card{
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  margin: 0;
+  padding: 12px;
+  border-radius: 20px;
+  text-align: left;
+  color: var(--ui-text);
+  background: linear-gradient(180deg, var(--ui-surface2), var(--ui-surface));
+  border: 1px solid var(--ui-line);
+}
+#mgList .mg-card:not(.locked):active{ transform: scale(.98); background: var(--ui-surface2); }
+
+.mg-ico{
+  flex: none;
+  width: 52px; height: 52px;
+  display: grid;
+  place-items: center;
+  font-size: 28px;
+  border-radius: 16px;
+  background: linear-gradient(145deg, rgba(170,120,255,.42), rgba(170,120,255,.10));
+  border: 1px solid rgba(170,120,255,.5);
+}
+.mg-txt{
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+.mg-txt b{ font-size: 15px; font-weight: 900; }
+.mg-txt small{
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1.3;
+  color: var(--ui-muted);
+}
+.mg-txt em{
+  font-style: normal;
+  font-size: 11px;
+  font-weight: 800;
+  color: var(--ui-gold);
+}
+
+#mgList .mg-card.locked{
+  opacity: .55;
+  border-style: dashed;
+  cursor: not-allowed;
+}
+.mg-card.locked .mg-ico{ filter: grayscale(1); }

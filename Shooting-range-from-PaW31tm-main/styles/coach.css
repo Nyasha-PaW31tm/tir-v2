@@ -1,0 +1,110 @@
+/* ═══════════════════════════════════════════════════════════════
+   COACH — интерактивное обучение: спотлайт + карточка-подсказка
+   Положить: styles/coach.css
+   ═══════════════════════════════════════════════════════════════ */
+.coach{ position: fixed; inset: 0; z-index: 100000; pointer-events: none; }
+.coach.hidden{ display: none; }
+
+/* блок кликов — только на шагах «прочитай» (на заданиях игра остаётся живой) */
+.coach-block{ position: absolute; inset: 0; pointer-events: none; }
+.coach.info .coach-block{ pointer-events: auto; }
+.coach.info.nohole .coach-block{ background: rgba(4,6,10,.78); -webkit-backdrop-filter: blur(3px); backdrop-filter: blur(3px); }
+
+/* «дырка» с затемнением вокруг */
+.coach-hole{
+  position: absolute; display: none; border-radius: 16px; pointer-events: none;
+  box-shadow: 0 0 0 100vmax rgba(4,6,10,.78);
+  outline: 2px solid rgba(255,214,92,.95); outline-offset: 0;
+  transition: left .18s ease, top .18s ease, width .18s ease, height .18s ease;
+}
+.coach.action .coach-hole{ box-shadow: 0 0 0 100vmax rgba(4,6,10,.5); }
+.coach-hole::after{
+  content: ''; position: absolute; inset: -6px; border-radius: 20px;
+  border: 2px solid rgba(255,214,92,.7); animation: coachPulse 1.3s ease-out infinite;
+}
+@keyframes coachPulse{ from{ transform: scale(.96); opacity: 1; } to{ transform: scale(1.08); opacity: 0; } }
+
+/* карточка */
+.coach-bubble{
+  position: absolute; left: 50%; transform: translateX(-50%);
+  width: min(calc(100% - 24px), 400px); box-sizing: border-box;
+  padding: 14px 16px 16px; border-radius: 22px; pointer-events: auto;
+  color: #f2f5fa; text-align: left;
+  background: linear-gradient(180deg, #232c3b, #171d28);
+  border: 1px solid rgba(255,255,255,.14);
+  box-shadow: 0 18px 50px rgba(0,0,0,.65), inset 0 1px 0 rgba(255,255,255,.08);
+}
+.coach-bubble.pop{ animation: coachPop .28s cubic-bezier(.2,.9,.3,1.2); }
+@keyframes coachPop{ from{ opacity: 0; transform: translateX(-50%) translateY(10px) scale(.96); } to{ opacity: 1; transform: translateX(-50%); } }
+
+.cb-head{ display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+.cb-step{ font-size: 11px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; color: #ffd65c; }
+.cb-skip{
+  all: unset; cursor: pointer; padding: 4px 10px; border-radius: 999px;
+  font: 700 11px/1 system-ui, sans-serif; color: rgba(255,255,255,.6);
+  border: 1px solid rgba(255,255,255,.18);
+}
+.cb-skip:active{ background: rgba(255,255,255,.12); }
+.cb-bar{ height: 4px; border-radius: 4px; background: rgba(255,255,255,.12); overflow: hidden; margin-bottom: 12px; }
+.cb-bar i{ display: block; height: 100%; border-radius: 4px; background: linear-gradient(90deg, #58b84a, #ffd65c); transition: width .3s ease; }
+
+.cb-ico{ font-size: 34px; line-height: 1; margin-bottom: 4px; }
+.cb-title{ margin: 0 0 6px; font-size: 18px; font-weight: 800; color: #fff; }
+.cb-text{ margin: 0; font-size: 14px; line-height: 1.45; color: rgba(242,245,250,.9); }
+.cb-text b{ color: #ffd65c; }
+
+.cb-task{
+  display: flex; align-items: center; gap: 10px; margin-top: 12px; padding: 10px 12px;
+  border-radius: 14px; background: rgba(255,214,92,.1); border: 1px dashed rgba(255,214,92,.5);
+  font-size: 13.5px; font-weight: 700; color: #ffe08a;
+}
+.cb-task.hidden{ display: none; }
+.cb-chk{
+  flex: none; width: 22px; height: 22px; border-radius: 50%; box-sizing: border-box;
+  border: 2px solid rgba(255,214,92,.7); position: relative;
+}
+.cb-task.done{ background: rgba(88,184,74,.16); border: 1px solid rgba(88,184,74,.7); color: #9be88f; }
+.cb-task.done .cb-chk{ background: #58b84a; border-color: #58b84a; }
+.cb-task.done .cb-chk::after{
+  content: ''; position: absolute; left: 6px; top: 2px; width: 6px; height: 11px;
+  border: solid #fff; border-width: 0 2.5px 2.5px 0; transform: rotate(45deg);
+}
+
+/* кнопки */
+.cb-btns{ display: flex; flex-direction: column; gap: 8px; margin-top: 14px; }
+.cb-btns:empty{ display: none; }
+.cb-btn{
+  all: unset; box-sizing: border-box; cursor: pointer; text-align: center;
+  padding: 13px 16px; border-radius: 16px; font: 800 15px/1.1 system-ui, sans-serif;
+  -webkit-tap-highlight-color: transparent; transition: transform .1s ease, filter .15s;
+}
+.cb-btn:active{ transform: scale(.97); filter: brightness(.92); }
+.cb-btn.primary{
+  color: #fff; background: linear-gradient(135deg, #58b84a 0%, #2f8a28 60%, #1f6a1c 100%);
+  box-shadow: 0 6px 18px rgba(47,138,40,.45), inset 0 1px 0 rgba(255,255,255,.25);
+}
+.cb-btn.ghost{ color: #e8eef8; background: rgba(255,255,255,.08); border: 1px solid rgba(255,255,255,.18); }
+.cb-btn.text{ padding: 8px; font-size: 13px; font-weight: 700; color: rgba(255,255,255,.55); }
+
+/* на время обучения в игре прячем лишнее */
+body.coach-on #pauseBtn{ z-index: 1; }
+
+/* кнопка «❓ Как играть» на экране подготовки и в карточках мини-игр */
+.pregame-help{
+  all: unset; box-sizing: border-box; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 8px;
+  width: 100%; margin: 0 0 10px; padding: 12px 14px; border-radius: 16px;
+  font: 800 14px/1 system-ui, sans-serif; color: #cfe6ff;
+  background: linear-gradient(180deg, rgba(60,110,170,.28), rgba(40,80,130,.2));
+  border: 1px solid rgba(130,185,255,.4); -webkit-tap-highlight-color: transparent;
+}
+.pregame-help:active{ transform: scale(.98); }
+.mg-help{
+  display: inline-flex; align-items: center; gap: 6px; margin-top: 8px; padding: 6px 12px; border-radius: 999px;
+  font-size: 12px; font-weight: 800; color: #cfe6ff; cursor: pointer;
+  background: rgba(60,110,170,.28); border: 1px solid rgba(130,185,255,.45);
+}
+.mg-help:active{ transform: scale(.96); }
+
+/* на шагах-заданиях карточка не перехватывает касания: целиться можно «сквозь» неё */
+.coach.action .coach-bubble{ pointer-events: none; }
+.coach.action .cb-skip{ pointer-events: auto; }

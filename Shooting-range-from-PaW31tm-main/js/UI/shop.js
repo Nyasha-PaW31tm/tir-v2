@@ -192,6 +192,39 @@ function filterEventItems(skins){
     return result;
   }
 
+
+  /* ★ Награды за мини-игры: товар виден в магазине, даже если сервер его ещё не знает.
+     Владение берётся из локального флага owned_<id> (его ставит мини-игра). */
+  const REWARD_ITEMS = [
+    {
+      id: 'bg_night',
+      name: 'Ночь',
+      price: '???',
+      base_price: 0,
+      discount: 0,
+      description: 'Непроглядная ночь. Награда за «Ночную смену» (Мини-игры)',
+      category: 'background'
+    }
+  ];
+
+  function injectRewardItems(skins){
+    const result = skins.slice();
+    REWARD_ITEMS.forEach(item => {
+      const flag = Storage.get('owned_' + item.id, '0') === '1';
+      const found = result.find(s => s.id === item.id);
+      if (found){
+        if (flag) found.owned = true;
+      } else {
+        result.push(Object.assign({}, item, { owned: flag, active: false }));
+      }
+    });
+    return result;
+  }
+
+  function prepareSkins(raw){
+    return injectRewardItems(injectChinaSkins(filterEventItems(raw || [])));
+  }
+
   /* ★ Бейдж "СКИН" / "ОРУЖИЕ" */
   function getKindBadge(skin) {
     const cat = skin.category || 'weapon';
@@ -213,9 +246,9 @@ function filterEventItems(skins){
      иконку вместо заглушки.
      ═══════════════════════════════════════════════════════════════ */
   const PREVIEW_KNOWN = {
-    weapon:     ['default', 'neon', 'star', 'china', 'akc74m', 'shotgun', 'halloween', 'frost', 'toxic', 'crossbow', 'paintball'],
-    target:     ['tg_classic', 'tg_neon', 'tg_halloween', 'tg_radar'],
-    background: ['bg_star', 'bg_sunset', 'bg_aurora', 'bg_nightcity', 'bg_halloween', 'bg_china', 'bg_ocean'],
+    weapon:     ['default', 'neon', 'star', 'china', 'akc74m', 'shotgun', 'halloween', 'frost', 'toxic', 'crossbow', 'paintball', 'slingshot'],
+    target:     ['tg_classic', 'tg_neon', 'tg_halloween', 'tg_radar', 'tg_drone'],
+    background: ['bg_star', 'bg_sunset', 'bg_aurora', 'bg_nightcity', 'bg_halloween', 'bg_china', 'bg_ocean', 'bg_night'],
     ultimate:   ['ult_classic', 'ult_laser', 'ult_MLRS']
   };
   const PREVIEW_ALIASES = [
@@ -618,6 +651,7 @@ function getUltButtonHTML(skin){
       if (skinId === 'bg_halloween') Storage.set('owned_bg_halloween', '1');
       if (skinId === 'bg_ocean') Storage.set('owned_bg_ocean', '1');
       if (skinId === 'bg_asinoko') Storage.set('owned_bg_asinoko', '1');
+      if (skinId === 'bg_night') Storage.set('owned_bg_night', '1');
       
       // ★ Флаги покупки ульт
       if (skinId === 'ult_laser') {
@@ -719,7 +753,7 @@ function getUltButtonHTML(skin){
   });
   
   /* ★ Ульты — синхронизация (не сбрасываем если открыт по рекорду) */
-  ['ult_laser', 'ult_MLRS'].forEach(id => {
+  ['ult_laser', 'ult_MLRS', 'bg_night'].forEach(id => {
     const skin = (skins || []).find(s => s.id === id);
     const key = 'owned_' + id;
     if (!skin) return;
@@ -734,7 +768,7 @@ function getUltButtonHTML(skin){
   async function load(){
     if (!API.isTelegramReady()){
       const list = document.getElementById('shopList');
-      cachedSkins = injectChinaSkins(filterEventItems([]));
+      cachedSkins = prepareSkins([]);
       recalcActive();
       renderList();
       if (list && cachedSkins.length === 0){
@@ -749,13 +783,13 @@ function getUltButtonHTML(skin){
 
     const data = await API.getSkins();
     if (!data.ok){
-      cachedSkins = injectChinaSkins(filterEventItems([]));
+      cachedSkins = prepareSkins([]);
       recalcActive();
       renderList();
       return;
     }
 
-    cachedSkins = injectChinaSkins(filterEventItems(data.skins || []));
+    cachedSkins = prepareSkins(data.skins || []);
     cachedCoins = data.coins || 0;
     lastServerData = data;
 

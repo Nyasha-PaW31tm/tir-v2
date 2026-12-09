@@ -1,0 +1,295 @@
+/* ═══════════════════════════════════════════════════════════════
+   MODERN2.CSS — новый вид остальных экранов + липкая кнопка «назад»
+   Главное меню и магазин НЕ трогаем (они в modern.css).
+   Подключать ПОСЛЕДНИМ, после styles/modern.css.
+   Положить: styles/modern2.css
+   ═══════════════════════════════════════════════════════════════ */
+
+:root{ --nav-h: calc(56px + env(safe-area-inset-top, 0px)); }
+
+/* ═══════════════════════════════════════════════════════════════
+   ЛИПКАЯ ВЕРХНЯЯ ПОЛОСА  (создаётся js/UI/backbar.js)
+   ═══════════════════════════════════════════════════════════════ */
+.nav-bar{
+  position: fixed;
+  top: 0; left: 0; right: 0;
+  height: var(--nav-h);
+  padding-top: env(safe-area-inset-top, 0px);
+  z-index: 45;                      /* выше оверлеев (40), ниже тостов/катсцен */
+  display: none;
+  align-items: center;
+  pointer-events: none;             /* прокрутка проходит сквозь полосу */
+  background: linear-gradient(180deg,
+    rgba(8,11,16,.96) 0%, rgba(8,11,16,.84) 72%, rgba(8,11,16,0) 100%);
+}
+.nav-bar.show{ display: flex; animation: navIn .22s ease-out; }
+@keyframes navIn{ from{ opacity: 0; transform: translateY(-8px); } to{ opacity: 1; transform: none; } }
+
+.nav-back{
+  pointer-events: auto;
+  position: absolute;
+  left: max(10px, calc(50vw - 250px));
+  bottom: 5px;
+  width: 46px; height: 46px;
+  padding: 0; margin: 0;
+  display: flex; align-items: center; justify-content: center;
+  border-radius: 50%;
+  color: var(--ui-text, #fff);
+  background: rgba(30,38,52,.82);
+  border: 1px solid var(--ui-line2, rgba(255,255,255,.16));
+  box-shadow: 0 6px 18px rgba(0,0,0,.45);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: transform .12s ease, background .2s ease;
+}
+.nav-back:active{ transform: scale(.9); background: rgba(60,76,104,.9); }
+
+.nav-title{
+  position: absolute;
+  left: 0; right: 0;
+  bottom: 17px;
+  text-align: center;
+  font-size: 15px;
+  font-weight: 800;
+  letter-spacing: .6px;
+  color: var(--ui-text, #fff);
+  pointer-events: none;
+}
+
+body[data-bg="light"] .nav-bar{
+  background: linear-gradient(180deg, rgba(210,216,224,.96) 0%, rgba(210,216,224,.84) 72%, rgba(210,216,224,0) 100%);
+}
+body[data-bg="light"] .nav-back{ background: rgba(232,236,241,.92); color: #111; }
+body[data-bg="light"] .nav-title{ color: #111; }
+
+/* Отступ сверху под полосу (кроме главного меню и экрана финиша) */
+.overlay:not(#screenMain):not(#endScreen){
+  padding-top: calc(var(--nav-h) + 6px);
+  align-items: safe center;         /* высокий экран не «обрезается» сверху */
+}
+
+/* Липкая шапка магазина теперь прилипает ПОД полосой */
+#screenShop .shop-sticky{ top: var(--nav-h); }
+
+/* Большая нижняя «← НАЗАД» не нужна там, где экран длинный:
+   полоса её заменяет. (JS всё равно может «нажать» скрытую кнопку.) */
+#backFromShop, #backFromSettings, #backFromProfile, #backFromAch,
+#backFromHistory, #backFromRating, #backFromAbout{
+  display: none !important;
+}
+/* остаются у мелких меню: подготовка к забегу, настройки профиля, ежедневки,
+   пикеры, промокод, обратная связь, пауза */
+
+/* ═══════════════════════════════════════════════════════════════
+   ОБЩАЯ РАМКА КАРТОЧЕК ОСТАЛЬНЫХ ЭКРАНОВ
+   ═══════════════════════════════════════════════════════════════ */
+:is(#screenPreGame,#screenSettings,#screenAbout,#screenHistory,#screenRating,
+    #screenProfile,#screenProfileSettings,#screenDaily,#screenAchievements,
+    #pauseScreen,#endScreen,#promoModal,#feedbackModal,
+    #avatarPicker,#bgPicker,#framePicker) .menu-card{
+  padding: 22px 14px 16px;
+  background-image:
+    radial-gradient(120% 45% at 50% -8%, rgba(80,150,255,.18), transparent 62%),
+    radial-gradient(80% 35% at 100% 100%, rgba(255,190,60,.06), transparent 70%);
+}
+
+/* Заголовки */
+:is(#screenPreGame,#screenSettings,#screenAbout,#screenHistory,#screenRating,
+    #screenProfileSettings,#screenDaily,#screenAchievements,#pauseScreen,
+    #promoModal,#feedbackModal) :is(h1,h2){
+  font-size: 22px;
+  font-weight: 900;
+  letter-spacing: .3px;
+  margin: 2px 0 6px;
+}
+:is(#screenPreGame,#screenHistory,#screenRating,#screenDaily,#screenAchievements,
+    #pauseScreen,#promoModal,#feedbackModal) .beta{
+  display: inline-block;
+  padding: 4px 12px;
+  margin: 0 0 14px;
+  border-radius: 999px;
+  background: var(--ui-surface);
+  border: 1px solid var(--ui-line);
+  font-size: 10px;
+  letter-spacing: 1.8px;
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   БЛОКИ НАСТРОЕК (настройки, пауза, подготовка к забегу)
+   ═══════════════════════════════════════════════════════════════ */
+.setting, .setting-block{
+  margin-top: 10px;
+  padding: 14px;
+  border-radius: 20px;
+  background: var(--ui-surface);
+  border: 1px solid var(--ui-line);
+}
+.setting-block h3{
+  margin: 0 0 10px;
+  font-size: 11px;
+  letter-spacing: 1.6px;
+  color: var(--ui-muted);
+}
+.setting{ color: var(--ui-text); font-size: 14px; }
+.setting small{ color: var(--ui-muted); }
+
+/* Тумблеры — таблетки; «ВКЛ» зелёный (раньше был красным) */
+.toggle{ border-radius: 999px !important; font-weight: 900; letter-spacing: .5px; }
+.toggle.on { background: linear-gradient(135deg,#58b84a,#2f8a28); color: #04200a; }
+.toggle.off{ background: var(--ui-surface2); color: var(--ui-muted); }
+
+/* Ползунок громкости */
+.vol-row input[type=range]{ height: 8px; border-radius: 999px; background: var(--ui-surface2); }
+.vol-val{ color: var(--ui-gold); }
+
+/* Фоны — плитки */
+.bg-row{ gap: 8px; }
+.bg-btn{ border-radius: 16px !important; min-height: 46px; }
+
+/* Промокод / обратная связь */
+.promo-btn, .feedback-btn{ border-radius: 18px !important; }
+.promo-input, .feedback-input{ border-radius: 16px; }
+#screenSettings .dev-btn{ border-radius: 16px; }
+
+/* Вторичные кнопки (мелкие меню) */
+.menu-card button.secondary{
+  border-radius: 16px;
+  background: var(--ui-surface2);
+  border: 1px solid var(--ui-line);
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   ПАУЗА
+   ═══════════════════════════════════════════════════════════════ */
+#pauseScreen #pauseResume{
+  padding: 18px;
+  border-radius: 20px;
+  font-size: 17px;
+  letter-spacing: 2px;
+  background: linear-gradient(135deg, #58b84a 0%, #2f8a28 55%, #1f6a1c 100%);
+  box-shadow: 0 6px 20px rgba(74,163,65,.4), inset 0 1px 0 rgba(255,255,255,.2);
+}
+#pauseScreen #pauseExit{
+  border-radius: 16px;
+  color: #ff9a9a;
+  background: rgba(255,107,107,.10);
+  border: 1px solid rgba(255,107,107,.35);
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   ПОДГОТОВКА К ЗАБЕГУ
+   ═══════════════════════════════════════════════════════════════ */
+.mode-tab, .ult-tab{ border-radius: 16px; background: var(--ui-surface); border: 2px solid var(--ui-line); }
+.mode-tab.active, .ult-tab.active{
+  background: linear-gradient(180deg, #3d6396, #2b4a74);
+  border-color: rgba(120,170,255,.6);
+  box-shadow: 0 6px 16px rgba(70,130,220,.35);
+}
+.pregame-extra{ border-radius: 16px; }
+
+/* ═══════════════════════════════════════════════════════════════
+   ОБ ИГРЕ
+   ═══════════════════════════════════════════════════════════════ */
+#screenAbout .menu-card{ max-height: none; }          /* прокручивается сам оверлей */
+#screenAbout h3{
+  padding: 8px 12px;
+  margin: 16px 0 8px;
+  border: 0;
+  border-radius: 12px;
+  background: linear-gradient(90deg, rgba(255,210,60,.16), transparent);
+}
+#screenAbout .changelog-sub{
+  display: inline-block;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: var(--ui-surface);
+  border: 1px solid var(--ui-line);
+}
+.changelog-toggle{ border-radius: 14px; }
+.changelog-details{ border-radius: 18px; }
+
+/* ═══════════════════════════════════════════════════════════════
+   ИСТОРИЯ / РЕЙТИНГ
+   ═══════════════════════════════════════════════════════════════ */
+#historyList{ max-height: none; overflow: visible; }
+#historyList > div{
+  border-radius: 18px !important;
+  border-color: var(--ui-line) !important;
+}
+.rating-row{
+  border-radius: 18px;
+  background: var(--ui-surface);
+  border-color: var(--ui-line);
+}
+.rating-row.top1{ background: linear-gradient(90deg, rgba(255,210,60,.22), var(--ui-surface)); border-color: rgba(255,210,60,.6); }
+.rating-row.top2{ background: linear-gradient(90deg, rgba(184,190,198,.2), var(--ui-surface)); border-color: rgba(184,190,198,.5); }
+.rating-row.top3{ background: linear-gradient(90deg, rgba(192,128,64,.22), var(--ui-surface)); border-color: rgba(192,128,64,.55); }
+
+/* ═══════════════════════════════════════════════════════════════
+   ПРОФИЛЬ
+   ═══════════════════════════════════════════════════════════════ */
+.profile-card{ width: min(440px, 94vw); }
+.profile-header{
+  flex-direction: column;
+  text-align: center;
+  gap: 12px;
+  padding: 16px 12px;
+  margin-bottom: 0;
+  border: 1px solid var(--ui-line);
+  border-radius: 24px;
+  background: var(--ui-surface);
+}
+.profile-avatar{ width: 92px; height: 92px; }
+.profile-info{ text-align: center; width: 100%; }
+.profile-name{ font-size: 22px; }
+.profile-stats{ gap: 8px; margin: 12px 0; }
+.profile-stat{
+  border-radius: 18px;
+  background: var(--ui-surface);
+  border-color: var(--ui-line);
+}
+.profile-stat-value{ font-size: 18px; }
+.profile-btn-full{
+  border-radius: 18px !important;
+  background: var(--ui-surface) !important;
+  border: 1px solid var(--ui-line) !important;
+  color: var(--ui-text) !important;
+  padding: 15px !important;
+}
+.profile-btn-full:active{ background: var(--ui-surface2) !important; }
+.profile-name-cooldown{ border-radius: 14px; }
+
+/* ═══════════════════════════════════════════════════════════════
+   ДОСТИЖЕНИЯ / ЕЖЕДНЕВКИ
+   ═══════════════════════════════════════════════════════════════ */
+.ach-card{ max-height: none; overflow: visible; }
+.ach-filter-btn, .ach-filter-menu{ border-radius: 16px; background: var(--ui-surface); border-color: var(--ui-line); }
+.ach-row{ border-radius: 18px; background: var(--ui-surface); border-color: var(--ui-line); }
+.ach-row.unlocked{ border-color: rgba(255,210,60,.5); }
+.ach-claim-btn{ border-radius: 12px !important; }
+.daily-card .daily-list > *{ border-radius: 18px; }
+
+/* ═══════════════════════════════════════════════════════════════
+   ПИКЕРЫ (аватарка / фон / рамка)
+   ═══════════════════════════════════════════════════════════════ */
+.picker-card{ max-height: none; overflow: visible; }
+.picker-item{ border-radius: 18px; border-color: var(--ui-line); }
+.picker-item.active{ border-color: var(--ui-gold); }
+
+/* ═══════════════════════════════════════════════════════════════
+   ЭКРАН ФИНИША
+   ═══════════════════════════════════════════════════════════════ */
+#endScreen #again{
+  border-radius: 18px;
+  background: linear-gradient(135deg, #58b84a 0%, #2f8a28 55%, #1f6a1c 100%);
+}
+#endScreen #backMenu{ border-radius: 16px; background: var(--ui-surface2); border: 1px solid var(--ui-line); }
+#endScreen #finalScore{ font-size: 26px; }
+
+.music-repeat-btn.active {
+    background: #ffd23c !important;
+    color: #000 !important;
+    box-shadow: 0 0 10px rgba(255, 210, 60, 0.5);
+}

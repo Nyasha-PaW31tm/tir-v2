@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Тест ВСЕХ карт Шулера</title>
+    
+    <!-- Твой основной CSS -->
+    <link rel="stylesheet" href="styles/shuler.css">
+    
+    <!-- ПРИНУДИТЕЛЬНО УМЕНЬШАЕМ КАРТЫ ДЛЯ ТЕСТА -->
+    <style>
+        body {
+            background: #0a0c11; /* Темный фон */
+            padding: 10px;
+            margin: 0;
+            font-family: monospace;
+            color: #fff;
+        }
+        .group-title {
+            color: #ffd23c;
+            font-size: 14px;
+            margin: 20px 0 10px 0;
+            border-bottom: 1px solid #333;
+            padding-bottom: 5px;
+            text-transform: uppercase;
+        }
+        .cards-grid {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 6px; /* Расстояние между картами */
+        }
+        /* 👇 МАГИЯ: Перебиваем размер карт только для этого экрана */
+        .sh-card {
+            --cw: 58px !important; /* Делаем их маленькими */
+            border-width: 1px !important;
+        }
+        /* Убираем лишние отступы для теста */
+        .sh-card svg { pointer-events: none; }
+    </style>
+</head>
+<body>
+
+    <div id="app"></div>
+
+    <!-- Подключаем движок и отрисовку -->
+    <script src="js/shuler/shuler.engine.js"></script>
+    <script src="js/shuler/shuler.cards.js"></script>
+    
+    <script>
+        const app = document.getElementById('app');
+        
+        // 1. Генерируем полную колоду через движок
+        const fullDeck = ShulerEngine.createDeck();
+        
+        // 2. Функция для отрисовки группы карт
+        function renderGroup(title, filterFn) {
+            // Берем только уникальные по типу/номиналу карты, чтобы не дублировать (0-9, skip, reverse и т.д.)
+            const seen = new Set();
+            const uniqueCards = fullDeck.filter(c => {
+                const key = c.color + '_' + c.type + '_' + c.value;
+                if (filterFn(c) && !seen.has(key)) {
+                    seen.add(key);
+                    return true;
+                }
+                return false;
+            });
+
+            // Сортируем для красоты (сначала цифры, потом спецкарты)
+            uniqueCards.sort((a, b) => {
+                if (a.type === 'num' && b.type !== 'num') return -1;
+                if (a.type !== 'num' && b.type === 'num') return 1;
+                if (a.type === 'num' && b.type === 'num') return a.value - b.value;
+                return 0;
+            });
+
+            if (uniqueCards.length === 0) return;
+
+            let html = `<div class="group-title">${title}</div><div class="cards-grid">`;
+            uniqueCards.forEach(c => {
+                html += ShulerCards.cardHTML(c);
+            });
+            html += `</div>`;
+            
+            app.innerHTML += html;
+        }
+
+        // 3. Отрисовываем все цвета по очереди
+        renderGroup('🔴 КРАСНЫЕ (Red)', c => c.color === 'red');
+        renderGroup('🔵 СИНИЕ (Blue)', c => c.color === 'blue');
+        renderGroup('🟢 ЗЕЛЕНЫЕ (Green)', c => c.color === 'green');
+        renderGroup('🟡 ЖЕЛТЫЕ (Yellow)', c => c.color === 'yellow');
+        renderGroup('🌈 ДИКИЕ (Wild)', c => c.color === 'wild');
+        
+        // 4. Отрисовываем рубашку
+        app.innerHTML += `<div class="group-title">РУБАШКА (Back)</div><div class="cards-grid">`;
+        app.innerHTML += ShulerCards.backHTML();
+        app.innerHTML += `</div>`;
+
+    </script>
+</body>
+</html>

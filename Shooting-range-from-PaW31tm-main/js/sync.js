@@ -80,7 +80,8 @@ const Sync = (() => {
       max_combo: Number(payloadIn.maxCombo),
       is_win: !!payloadIn.isWin,
       mode: payloadIn.mode || 'normal',
-      laser: payloadIn.laser ? 1 : 0
+      laser: payloadIn.laser ? 1 : 0,
+      realism: payloadIn.realism ? 1 : 0
     };
 
     const data = await API.submitRun(payload);

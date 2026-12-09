@@ -18,8 +18,10 @@ const Menu = (() => {
   'avatarPicker',
   'bgPicker',
   'framePicker',
+  'genderPicker',
   'screenDaily',
-  'screenAchievements'
+  'screenAchievements',
+  'screenMinigames'
 ];
 
   /* ─── Показать / скрыть экраны ─── */
@@ -96,6 +98,22 @@ const Menu = (() => {
         laserBtn.classList.toggle('on', newState);
         laserBtn.classList.toggle('off', !newState);
         Storage.setLaserEnabled(newState);
+      };
+    }
+
+    /* ─── Реализм ─── */
+    const realismBtn = document.getElementById('realismToggle');
+    if (realismBtn){
+      const rOn = Storage.isRealismEnabled();
+      realismBtn.textContent = rOn ? 'ВКЛ' : 'ВЫКЛ';
+      realismBtn.classList.toggle('on', rOn);
+      realismBtn.classList.toggle('off', !rOn);
+      realismBtn.onclick = () => {
+        const s = !realismBtn.classList.contains('on');
+        realismBtn.textContent = s ? 'ВКЛ' : 'ВЫКЛ';
+        realismBtn.classList.toggle('on', s);
+        realismBtn.classList.toggle('off', !s);
+        Storage.setRealismEnabled(s);
       };
     }
 
@@ -185,17 +203,32 @@ const Menu = (() => {
     const startBtn = document.getElementById('startRunBtn');
     if (startBtn){
       startBtn.onclick = async () => {
+        /* Обучение — интерактивная тренировка, один раз на режим (Coach) */
+        if (typeof Coach !== 'undefined'){
+          if ((await Coach.run('normal')) === 'menu') return;
+          if (Storage.isInfiniteMode() && (await Coach.run('infinite')) === 'menu') return;
+        }
         hideMenu();
         /* Вступление с оружием игрока (можно пропустить кнопкой; общий тумблер «пропускать катсцены») */
         const overlay = document.getElementById('cutsceneOverlay');
-        const noIntro = ['crossbow', 'paintball', 'slingshot'].indexOf(Storage.getActiveSkin()) !== -1;   /* для них пока нет своей катсцены */
+        const noIntro = ['crossbow', 'paintball'].indexOf(Storage.getActiveSkin()) !== -1;   /* для них пока нет своей катсцены */
         if (overlay && window.IntroCutscene && !Storage.getSkipCutscenes() && !noIntro){
+          if (typeof MusicManager !== 'undefined') MusicManager.suspend('intro');
           try { await window.IntroCutscene.play(overlay); }
           catch(e){ console.error('[intro]', e); }
+          if (typeof MusicManager !== 'undefined') MusicManager.resume('intro');
         }
         if (typeof Game !== 'undefined' && Game.start) Game.start();
       };
     }
+
+    /* «Пройти обучение» — повторить тренировку выбранного режима */
+    const helpBtn = document.getElementById('pregameHelp');
+    if (helpBtn) helpBtn.onclick = () => {
+      if (typeof Coach === 'undefined') return;
+      Coach.replay(Storage.isInfiniteMode() ? 'infinite' : 'normal');
+      if (startBtn) startBtn.onclick();
+    };
 
     /* Кнопка «Назад» */
     const backBtn = document.getElementById('backFromPreGame');
@@ -261,6 +294,15 @@ if (achievementsBtn){
       };
     }
 
+    /* Мини-игры */
+    const minigamesBtn = document.getElementById('minigamesBtn');
+    if (minigamesBtn){
+      minigamesBtn.onclick = () => {
+        showScreen('screenMinigames');
+        if (typeof Minigames !== 'undefined' && Minigames.render) Minigames.render();
+      };
+    }
+
     /* Магазин */
     const shopBtn = document.getElementById('shopBtn');
     if (shopBtn){
@@ -306,6 +348,7 @@ if (achievementsBtn){
   backFromSettings: showMain,
   backFromProfile:  showMain,
   backFromDaily:    showMain,
+  backFromMinigames: showMain,
   backFromProfileSettings: () => {
     showScreen('screenProfile');
     if (typeof Profile !== 'undefined' && Profile.render) Profile.render();

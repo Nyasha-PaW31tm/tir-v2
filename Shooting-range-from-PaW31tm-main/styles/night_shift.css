@@ -1,0 +1,229 @@
+/* ═══════════════════════════════════════════════════════════════
+   NIGHT SHIFT — стили боевого режима: окоп, враги, эффекты, HUD
+   Подключать ПОСЛЕ styles/minigames.css и skins/bg-night.css.
+   Положить: styles/night_shift.css
+   ═══════════════════════════════════════════════════════════════ */
+
+/* на экране «Мини-игры» нет липкой стрелки (backbar.js не подключён) — показываем обычную кнопку «Назад» */
+#backFromMinigames{ display: block !important; }
+
+/* ═══ ОКОП ═══ (передний план, над слоем тьмы) */
+#nsTrench{
+  position: absolute; left: 0; right: 0; bottom: 0;
+  height: 9%; z-index: 9; pointer-events: none;
+  background: linear-gradient(#1a160f, #0b0906);
+  border-top: 2px solid #3a3224;
+  transition: height .12s ease-out;
+}
+#nsTrench::before{                                   /* ряд мешков с песком */
+  content: ""; position: absolute; left: 0; right: 0; top: -15px; height: 16px;
+  background: radial-gradient(ellipse 24px 9px at 50% 100%, #2b261b 70%, transparent 72%) 0 0 / 44px 16px repeat-x;
+}
+#range.ns-crouch #nsTrench{ height: 21%; }
+#range.ns-on #rifleWrap{ transition: transform .12s ease-out; }
+#range.ns-crouch #rifleWrap{ transform: translateX(-50%) translateY(58%); }
+
+/* ═══ HUD ═══ */
+#nsHp{
+  position: absolute; left: 10px; bottom: 8px; z-index: 20;
+  display: flex; align-items: center; gap: 6px;
+  width: min(34vw, 150px); padding: 4px 8px; border-radius: 999px;
+  background: rgba(5,8,16,.72); border: 1px solid rgba(255,255,255,.14);
+  font-size: 12px; font-weight: 800; pointer-events: none;
+}
+#nsHp .ns-hpbar{ flex: 1; height: 7px; border-radius: 99px; background: rgba(255,255,255,.16); overflow: hidden; }
+#nsHp .ns-hpbar i{ display: block; height: 100%; width: 100%; background: #62d26f; transition: width .2s; }
+#nsHp .ns-hpbar i.low{ background: #e5483b; }
+#nsHp b{ min-width: 24px; text-align: right; font-variant-numeric: tabular-nums; }
+
+#nsPress{
+  position: absolute; left: 10px; top: 54px; z-index: 20;
+  padding: 4px 10px; border-radius: 999px; font-size: 12px; font-weight: 800;
+  background: rgba(5,8,16,.72); border: 1px solid rgba(255,255,255,.14); pointer-events: none;
+}
+#nsPress.hot{ border-color: #ff5a38; color: #ffb4a3; animation: nsPulse .5s infinite alternate; }
+
+#nsWarn{
+  position: absolute; left: 50%; top: 50px; transform: translateX(-50%); z-index: 21;
+  padding: 6px 14px; border-radius: 12px; white-space: nowrap;
+  font-size: 14px; font-weight: 900; color: #fff;
+  background: rgba(190,30,20,.88); border: 1px solid #ff8a70; pointer-events: none;
+  animation: nsPulse .35s infinite alternate;
+}
+@keyframes nsPulse{ from{ opacity: .75; } to{ opacity: 1; } }
+
+/* обратная связь: урон, краска, тряска */
+#nsHurt{
+  position: absolute; inset: 0; z-index: 14; pointer-events: none; opacity: 0;
+  background: radial-gradient(ellipse at center, transparent 40%, rgba(210,0,0,.7) 100%);
+}
+#nsHurt.flash{ animation: nsHurt .35s ease-out; }
+@keyframes nsHurt{ 0%{ opacity: 1; } 100%{ opacity: 0; } }
+
+#nsPaint{ position: absolute; inset: 0; z-index: 13; pointer-events: none; overflow: hidden; display: none; }
+#nsPaint.on{ display: block; -webkit-backdrop-filter: blur(5px); backdrop-filter: blur(5px); }
+#nsPaint.fade{ opacity: 0; transition: opacity .9s linear; }
+#nsPaint i{ position: absolute; border-radius: 50%; }
+
+#range.ns-shake{ animation: nsShake .25s linear; }
+@keyframes nsShake{
+  0%{ transform: translate(0,0); } 20%{ transform: translate(-5px,3px); } 40%{ transform: translate(4px,-3px); }
+  60%{ transform: translate(-3px,-2px); } 80%{ transform: translate(2px,2px); } 100%{ transform: translate(0,0); }
+}
+
+/* пауза режима: анимации стоят */
+#range.ns-paused *{ animation-play-state: paused !important; }
+
+/* ═══ КНОПКА «ПРИГНУТЬСЯ» ═══ */
+#nsCrouch{
+  background: #3b4a3a;
+  touch-action: none;
+  font-size: 14px;
+}
+#nsCrouch.active{
+  background: #6d8a4f;
+  box-shadow: 0 0 16px rgba(140,200,90,.5);
+  transform: scale(.98);
+}
+
+/* ═══ ВРАГИ ═══
+   Корень = силуэт-«капсула» (его цвет берёт game.js для осколков при смерти).
+   Размер задаёт font-size (по линии), всё внутри — в em. */
+body .target.ns-enemy{
+  width: 2.4em; height: 4.2em;
+  border-radius: 1.2em 1.2em .45em .45em;
+  background: #3d4a36 !important;
+  border: 0 !important;
+  box-shadow: 0 0 0 2px #0a0c08 !important;
+  filter: none;
+  animation: none;
+}
+body .target.ns-enemy::before,
+body .target.ns-enemy::after{ display: none !important; }
+body .target.ns-enemy *{ pointer-events: none; }
+body .target.ns-enemy.ns-appear{ animation: nsAppear .28s ease-out; }
+@keyframes nsAppear{
+  from{ opacity: 0; transform: translate(-50%,-30%) scale(.7); }
+  to  { opacity: 1; transform: translate(-50%,-50%) scale(1); }
+}
+body .target.ns-enemy.ns-hit{ filter: brightness(2.2); }
+
+.ns-heavy{ width: 2.8em !important; background: #4b5360 !important; }
+.ns-glow{
+  position: absolute; left: 50%; top: 50%; width: 5em; height: 6em; margin: -3em 0 0 -2.5em;
+  border-radius: 50%; opacity: .45; pointer-events: none;
+}
+.ns-helm{
+  position: absolute; left: -.12em; top: -.05em; width: calc(100% + .24em); height: 1.35em;
+  background: #2a3324; border-radius: 1.3em 1.3em .3em .3em;
+}
+.ns-heavy .ns-helm{ background: #1f242a; height: 1.5em; }
+.ns-face{ position: absolute; left: .5em; right: .5em; top: 1.15em; height: .65em; background: #c8a37c; border-radius: .2em; }
+.ns-heavy .ns-face{ background: #a3332a; top: 1.25em; height: .4em; }
+
+.ns-vest{
+  display: none; position: absolute; left: .1em; right: .1em; top: 2.0em; height: 1.5em;
+  background: linear-gradient(#6a6e55, #4a4d3a); border: .08em solid #20231a; border-radius: .3em;
+}
+.ns-vested .ns-vest{ display: block; }
+.ns-vest-broken .ns-vest{ display: block; opacity: .3; transform: translateY(.25em) rotate(5deg); }
+
+.ns-arm{ position: absolute; left: 50%; top: 2.3em; width: 0; height: 0; }
+.ns-gun{ position: absolute; left: 0; top: -.25em; height: .5em; border-radius: .1em; background: #22252b; }
+.ns-kick .ns-gun{ animation: nsKick .12s ease-out; }
+@keyframes nsKick{ 0%{ transform: translateX(-.3em); } 100%{ transform: translateX(0); } }
+
+.ns-pistol .ns-gun{ width: 1.5em; height: .45em; top: -.22em; background: #2d3139; }
+.ns-pistol .ns-gun::after{ content: ""; position: absolute; left: .15em; top: .35em; width: .4em; height: .7em; background: #1c1f24; border-radius: .1em; }
+
+.ns-akc .ns-gun{ width: 2.9em; height: .4em; top: -.2em; background: #1d2024; }
+.ns-akc .ns-gun::before{ content: ""; position: absolute; left: -.2em; top: -.05em; width: .8em; height: .55em; background: #6b4527; border-radius: .1em; }
+.ns-akc .ns-gun::after{ content: ""; position: absolute; left: 1.2em; top: .3em; width: .42em; height: .95em; background: #2a2d33; transform: rotate(14deg); border-radius: .08em; }
+
+.ns-shotgun .ns-gun{ width: 2.8em; height: .38em; top: -.19em; background: #17191c; }
+.ns-shotgun .ns-gun::before{ content: ""; position: absolute; left: -.2em; top: -.08em; width: 1.1em; height: .55em; background: #7a4d27; border-radius: .1em; }
+.ns-shotgun .ns-gun::after{ content: ""; position: absolute; left: 1.5em; top: .1em; width: .9em; height: .38em; background: #6a4222; border-radius: .1em; }
+
+.ns-paint .ns-gun{ width: 2.1em; height: .5em; top: -.25em; background: #d4691d; }
+.ns-paint .ns-gun::before{ content: ""; position: absolute; left: .7em; top: -.6em; width: .65em; height: .6em; background: #8a4cd6; border-radius: .3em; }
+.ns-paint .ns-gun::after{ content: ""; position: absolute; left: .1em; top: .35em; width: .5em; height: .7em; background: #6c7c88; border-radius: .15em; }
+
+.ns-flash{
+  position: absolute; left: 100%; top: 50%; width: 1.3em; height: 1.3em; margin: -.65em 0 0 -.2em;
+  border-radius: 50%; opacity: 0; pointer-events: none;
+  background: radial-gradient(circle, #fff6c8 0, #ffb340 45%, transparent 70%);
+}
+.ns-flash.on{ animation: nsFlash .16s ease-out; }
+@keyframes nsFlash{ 0%{ opacity: .95; transform: scale(.6); } 100%{ opacity: 0; transform: scale(1.4); } }
+
+/* предупреждение перед выстрелом */
+.ns-tele .ns-glow{ opacity: 1; background: radial-gradient(circle, rgba(255,80,40,.35), transparent 68%); animation: nsTele .2s infinite alternate; }
+.ns-tele .ns-gun{ box-shadow: 0 0 .7em .15em #ff5a38; }
+@keyframes nsTele{ from{ opacity: .6; } to{ opacity: 1; } }
+
+/* бросок гранаты */
+.ns-bomb{ display: none; position: absolute; left: 50%; top: -2em; transform: translateX(-50%); font-size: 1.5em; }
+.ns-throwing .ns-bomb{ display: block; animation: nsPulse .3s infinite alternate; }
+.ns-throwing .ns-gun{ display: none; }
+.ns-throwing .ns-glow{ opacity: 1; background: radial-gradient(circle, rgba(255,160,40,.4), transparent 68%); }
+
+/* ХП врага (бронированный / в жилете) */
+.ns-pips{ position: absolute; left: 50%; top: -.95em; transform: translateX(-50%); display: flex; gap: .2em; }
+.ns-pips b{ width: .55em; height: .55em; border-radius: 50%; background: #e8e8e8; box-shadow: 0 0 0 1px #000; }
+.ns-pips b.v{ background: #d8b45a; }
+
+/* ═══ ВЫСТРЕЛЫ, ГРАНАТА, ВЗРЫВ (поверх тьмы — яркое в темноте) ═══ */
+.ns-shot{
+  position: absolute; height: 3px; margin-top: -1.5px; transform-origin: 0 50%;
+  pointer-events: none; z-index: 9; --c: #ffe2a0;
+  background: linear-gradient(90deg, transparent, var(--c));
+  box-shadow: 0 0 6px var(--c);
+  animation: nsShot .19s linear forwards;
+}
+.ns-shot.w-shotgun{ height: 2px; }
+.ns-shot.w-paint{ height: 6px; border-radius: 3px; }
+@keyframes nsShot{
+  0%  { clip-path: inset(0 100% 0 0); opacity: 1; }
+  70% { clip-path: inset(0 0 0 20%);  opacity: 1; }
+  100%{ clip-path: inset(0 0 0 100%); opacity: 0; }
+}
+
+.ns-grenade{
+  position: absolute; width: 16px; height: 16px; margin: -8px 0 0 -8px; border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #8aa05a, #3b4a24 60%, #1b2310);
+  box-shadow: 0 0 0 1px #000, 0 0 10px 2px rgba(255,60,40,.75);
+  z-index: 10; pointer-events: none;
+  animation: nsGren 1100ms linear forwards;
+}
+@keyframes nsGren{
+  0%  { transform: translate(0,0) scale(.7); }
+  25% { transform: translate(calc(var(--dx)*.25), calc(var(--dy)*.25 - 60px)) scale(.9); }
+  50% { transform: translate(calc(var(--dx)*.5),  calc(var(--dy)*.5  - 80px)) scale(1.1); }
+  75% { transform: translate(calc(var(--dx)*.75), calc(var(--dy)*.75 - 60px)) scale(1.3); }
+  100%{ transform: translate(var(--dx), var(--dy)) scale(1.5); }
+}
+
+.ns-boom{
+  position: absolute; width: 260px; height: 260px; margin: -130px 0 0 -130px; border-radius: 50%;
+  background: radial-gradient(circle, #fff 0, #ffd266 18%, #ff7a24 40%, rgba(255,60,20,.5) 60%, transparent 72%);
+  z-index: 11; pointer-events: none;
+  animation: nsBoom .65s ease-out forwards;
+}
+@keyframes nsBoom{ 0%{ transform: scale(.2); opacity: 1; } 60%{ opacity: .95; } 100%{ transform: scale(1.2); opacity: 0; } }
+
+/* ═══ ПНВ (военный, 4 трубки) ═══
+   Враг с ПНВ: нет .ns-glow и света от вспышки (см. night.js) — в темноте его не видно,
+   только трассеры. На свету (фонарь, пуля, рассвет) видна планка с 4 зелёными линзами. */
+.ns-nvg-eyes{
+  position: absolute; left: -.05em; right: -.05em; top: .95em; height: .8em;
+  display: flex; align-items: center; justify-content: center; gap: .1em;
+  background: #15181a; border-radius: .25em; box-shadow: 0 0 0 .06em #050607;
+  pointer-events: none;
+}
+.ns-nvg-eyes i{
+  display: block; border-radius: 50%; flex: none;
+  background: radial-gradient(circle at 38% 35%, #d6ffd0 0, #4dff5e 40%, #118a1f 100%);
+  box-shadow: 0 0 .22em .04em rgba(80,255,100,.8);
+}
+.ns-nvg-eyes i:nth-child(1), .ns-nvg-eyes i:nth-child(4){ width: .34em; height: .34em; margin-top: .22em; }
+.ns-nvg-eyes i:nth-child(2), .ns-nvg-eyes i:nth-child(3){ width: .5em;  height: .5em; }

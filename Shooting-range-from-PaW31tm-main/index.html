@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
-<title>Тир — BETA 0.11.2</title>
+<title>Deadeye – 0.12.0</title>
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
 
 <link rel="stylesheet" href="style.css?v=0.11.1">
@@ -20,6 +20,7 @@
 <link rel="stylesheet" href="styles/about.css?v=0.11.1">
 <link rel="stylesheet" href="styles/end-screen.css?v=0.11.1">
 <link rel="stylesheet" href="styles/ult.css?v=0.11.1">
+<link rel="stylesheet" href="styles/realism.css?v=0.12.1">
 
 <link rel="stylesheet" href="skins/default.css?v=0.11.1">
 <link rel="stylesheet" href="skins/neon.css?v=0.11.1">
@@ -38,15 +39,18 @@
 <link rel="stylesheet" href="skins/bg-china.css?v=0.11.1">
 <link rel="stylesheet" href="skins/bg-sunset.css?v=0.11.1">
 <link rel="stylesheet" href="skins/bg-halloween.css?v=0.11.1">
-<link rel="stylesheet" href="skins/bg-asinoko.css?v=0.11.1">
 <link rel="stylesheet" href="skins/bg-ocean.css?v=0.11.1">
+<link rel="stylesheet" href="skins/bg-night.css?v=0.13.0">
 <link rel="stylesheet" href="skins/skins.css?v=0.11.1">
 
 <link rel="stylesheet" href="weapons/weapon.shotgun.css?v=0.11.1">
 <link rel="stylesheet" href="weapons/weapon.crossbow.css?v=0.12.0">
 <link rel="stylesheet" href="weapons/weapon.paintball.css?v=0.12.0">
-<link rel="stylesheet" href="weapons/weapon.slingshot.css?v=0.12.0">
 <link rel="stylesheet" href="styles/modern.css?v=0.11.1">
+<link rel="stylesheet" href="styles/music.css?v=0.14.0">
+<link rel="stylesheet" href="styles/minigames.css?v=0.13.0">
+<link rel="stylesheet" href="styles/night_shift.css?v=0.13.1">
+<link rel="stylesheet" href="styles/coach.css?v=0.13.2">
 
 </head>
 <body data-bg="dark">
@@ -120,9 +124,8 @@
 
   <section id="screenMain" class="overlay">
     <div class="menu-card">
-      <div class="logo-mark">ТИР</div>
-      <h1>Стрельбище</h1>
-      <p class="beta">BETA 0.11.2</p>
+      <div class="logo-mark">Deadeye</div>
+      <p class="beta">0.12.0</p>
 
       <div class="menu-coins">🪙 <span id="menuCoins">0</span></div>
 
@@ -130,6 +133,8 @@
         <span class="menu-play-icon">🎯</span>
         <span class="menu-play-text">ИГРАТЬ</span>
       </button>
+
+      <button id="minigamesBtn" class="menu-btn full tone-violet"><span class="mt-ico">🎮</span><span class="mt-txt">Мини-игры</span></button>
 
       <div class="menu-grid">
         <button id="shopBtn"     class="menu-btn wide tone-gold"><span class="mt-ico">🛒</span><span class="mt-txt">Магазин</span></button>
@@ -140,6 +145,15 @@
         <button id="settingsBtn" class="menu-btn wide tone-gray"><span class="mt-ico">⚙️</span><span class="mt-txt">Настройки</span></button>
         <button id="aboutBtn"    class="menu-btn wide tone-gray"><span class="mt-ico">ℹ️</span><span class="mt-txt">Об игре</span></button>
       </div>
+    </div>
+  </section>
+
+  <section id="screenMinigames" class="overlay hidden">
+    <div class="menu-card">
+      <h2 class="settings-title">🎮 Мини-игры</h2>
+      <p class="beta">Отдельные режимы, не влияют на рейтинг</p>
+      <div id="mgList" class="mg-list"></div>
+      <button id="backFromMinigames" class="secondary" style="margin-top:16px">← НАЗАД</button>
     </div>
   </section>
 
@@ -154,12 +168,18 @@
           <button class="mode-tab active" data-mode="normal">Обычный</button>
           <button class="mode-tab" data-mode="infinite" id="modeInfiniteTab">♾ Бесконечный</button>
         </div>
+        <button type="button" id="pregameHelp" class="pregame-help">❓ Пройти обучение</button>
         <p class="pregame-hint" id="modeHint">Цель — 10 000 очков. Победа открывает бесконечный режим.</p>
       </div>
 
       <div class="setting">
         <span>🎯 Лазерный указатель<br><small>−35% к очкам при включении</small></span>
         <button id="laserToggle" class="toggle off">ВЫКЛ</button>
+      </div>
+
+      <div class="setting">
+        <span>🫁 Реализм<br><small>Прицел колеблется. Зажми ВЫСТРЕЛ - задержка дыхания, отпусти - выстрел. +15% к очкам</small></span>
+        <button id="realismToggle" class="toggle off">ВЫКЛ</button>
       </div>
 
       <div class="setting-block">
@@ -180,7 +200,7 @@
             <span class="ult-lock">🔒</span>
           </button>
         </div>
-        <p class="pregame-hint" id="ultHint">Стандартный залп ×3. Доступна всем.</p>
+        <p class="pregame-hint" id="ultHint">Залп по всем врагам. Очки ×3</p>
       </div>
 
       <!-- ═══ БОССЫ ═══ -->
@@ -206,11 +226,16 @@
       <h2 class="settings-title">⚙️ Настройки</h2>
 
       <div class="setting-block">
-        <h3>🔊 Звук</h3>
+        <h3>🔊 Звуки</h3>
         <div class="vol-row">
           <input type="range" id="volSlider" min="0" max="100" value="70">
           <span class="vol-val" id="volVal">70%</span>
         </div>
+      </div>
+
+      <div class="setting-block">
+        <h3>🎵 Музыка</h3>
+        <div class="music-widget"></div>
       </div>
 
       <div class="setting-block">
@@ -235,18 +260,16 @@
           <button class="bg-btn hidden" id="bgHalloweenBtn" data-bg="halloween" style="background:linear-gradient(135deg,#1a0a2a,#ff8020);color:#fff">🎃 Хэллоуин</button>
           <button class="bg-btn hidden" id="bgOceanBtn" data-bg="ocean" style="background:linear-gradient(135deg,#19a7b8,#031326);color:#fff">🌊 Океан</button>
           
-          <button class="bg-btn hidden" id="bgAsinokoBtn" data-bg="asinoko">🖼 Асиноко</button>
-          
         </div>
       </div>
 
       <div class="setting">
-        <span>📊 Счётчик FPS<br><small>Для отладки — реальный FPS раз в секунду</small></span>
+        <span>📊 Счётчик FPS<br></span>
         <button class="toggle off" data-fps-toggle>ВЫКЛ</button>
       </div>
       
       <div class="setting">
-  <span>🎬 Пропускать катсцены<br><small>Ульты МЛРС и другие анимации</small></span>
+  <span>🎬 Пропускать катсцены<br></span>
   <button class="toggle off" data-cutscene-toggle>ВЫКЛ</button>
 </div>
 
@@ -261,8 +284,8 @@
   <section id="screenAbout" class="overlay hidden">
     <div class="menu-card">
       <h1>О игре</h1>
-      <p class="beta">BETA 0.11.2</p>
-      <p>Тир / Стрельбище — браузерная игра на чистом HTML/CSS/JS</p>
+      <p class="beta">0.12.0</p>
+      <p>Deadeye – браузерная игра на чистом HTML/CSS/JS</p>
       <button id="backFromAbout" class="secondary">← НАЗАД</button>
     </div>
   </section>
@@ -356,11 +379,16 @@
       <p class="beta">Игра заморожена</p>
 
       <div class="setting-block">
-        <h3>🔊 Звук</h3>
+        <h3>🔊 Звуки</h3>
         <div class="vol-row">
           <input type="range" id="pauseVolSlider" min="0" max="100" value="70">
           <span class="vol-val" id="pauseVolVal">70%</span>
         </div>
+      </div>
+
+      <div class="setting-block">
+        <h3>🎵 Музыка</h3>
+        <div class="music-widget"></div>
       </div>
 
       <div class="setting">
@@ -390,6 +418,7 @@
         <div class="profile-name" id="profileName">Загрузка...</div>
         <div class="profile-uid">uid: <span id="profileUid">...</span></div>
         <div class="profile-reg">рег: <span id="profileReg">...</span></div>
+        <div class="profile-gender hidden" id="profileGender"></div>
       </div>
     </div>
 
@@ -423,6 +452,7 @@
 
     <!-- Кнопки -->
     <button id="achievementsBtn" class="menu-btn profile-btn-full">🏆 Достижения</button>
+<button id="profileGenderBtn" class="menu-btn profile-btn-full">⚧ Выбрать пол</button>
 <button id="profileSettingsBtn" class="menu-btn profile-btn-full">⚙️ Настройки профиля</button>
 <button id="profileShareBtn" class="menu-btn profile-btn-full">🔗 Поделиться профилем</button>
 <button id="backFromProfile" class="secondary" style="margin-top:12px">← НАЗАД</button>
@@ -440,6 +470,14 @@
     <button class="menu-btn profile-btn-full" id="changeFrameBtn">🔲 Сменить рамку</button>
 
     <div class="profile-name-cooldown hidden" id="nameCooldown"></div>
+
+    <div class="setting-block privacy-block">
+      <h3>🔒 Приватность</h3>
+      <div class="setting" style="margin-top:0">
+        <span>🙈 Скрыть пол от других<br><small>Другие игроки не увидят твой пол. Ты его видишь всегда.</small></span>
+        <button class="toggle off" id="genderHideToggle">ВЫКЛ</button>
+      </div>
+    </div>
 
     <button id="backFromProfileSettings" class="secondary" style="margin-top:20px">← НАЗАД</button>
   </div>
@@ -499,6 +537,20 @@
   </div>
 </section>
 
+<!-- ═══════════════ ВЫБОР ПОЛА ═══════════════ -->
+<section id="genderPicker" class="overlay hidden">
+  <div class="menu-card picker-card">
+    <h2 class="picker-title">⚧ Выбери пол</h2>
+    <p class="gender-note">Пока ни на что не влияет.</p>
+    <div class="gender-grid">
+      <button type="button" class="gender-opt" data-gender="male"><span class="gender-ico">♂</span><span class="gender-name">Мужской</span></button>
+      <button type="button" class="gender-opt" data-gender="female"><span class="gender-ico">♀</span><span class="gender-name">Женский</span></button>
+    </div>
+    <button id="genderSave" class="primary" disabled>СОХРАНИТЬ</button>
+    <button id="genderPickerClose" class="secondary" style="margin-top:12px">← НАЗАД</button>
+  </div>
+</section>
+
 <!-- ═══════════════ ВЫБОР АВАТАРКИ ═══════════════ -->
 <section id="avatarPicker" class="overlay hidden">
   <div class="menu-card picker-card">
@@ -531,23 +583,29 @@
 <!-- ═══════════════ СКРИПТЫ ═══════════════ -->
 <script src="js/storage.js?v=0.11.1"></script>
 <script src="js/api.js?v=0.11.1"></script>
+<script src="js/music.js?v=0.14.0"></script>
 
 <script src="js/weapons/weapons.js?v=0.11.1"></script>
 <script src="js/weapons/weapon.shotgun.js?v=0.11.1"></script>
 <script src="js/weapons/weapon.fx.js?v=0.12.0"></script>
 <script src="js/weapons/weapon.crossbow.js?v=0.12.0"></script>
 <script src="js/weapons/weapon.paintball.js?v=0.12.0"></script>
-<script src="js/weapons/weapon.slingshot.js?v=0.12.0"></script>
+<script src="js/realism.js?v=0.12.1"></script>
 
 <script src="js/skins.js?v=0.11.1"></script>
 <script src="js/sync.js?v=0.11.1"></script>
 <script src="js/fps.js?v=0.11.1"></script>
-<script src="js/game.js?v=0.11.1"></script>
+<script src="js/game.js?v=0.13.0"></script>
+<script src="js/night.js?v=0.13.1"></script>
+<script src="js/night_shift.js?v=0.13.2"></script>
+<script src="js/night_enemies.js?v=0.13.1"></script>
 <script src="js/ult.laser.js?v=0.11.1"></script>
 <script src="js/cutscene.js?v=0.11.1"></script>
 <script src="js/intro_cutscene.js?v=0.11.2"></script>
 <script src="js/ult.mlrs.js?v=0.11.1"></script>
-<script src="js/UI/menu.js?v=0.11.1"></script>
+<script src="js/UI/menu.js?v=0.13.0"></script>
+<script src="js/UI/minigames.js?v=0.13.2"></script>
+<script src="js/UI/coach.js?v=0.13.2"></script>
 <script src="js/UI/shop.js?v=0.11.1"></script>
 <script src="js/UI/roulette.js?v=0.11.1"></script>
 <script src="js/UI/rating.js?v=0.11.1"></script>

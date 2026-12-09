@@ -38,6 +38,9 @@ setSkipCutscenes: (v) => set('skipCutscenes', v ? '1' : '0'),
 
     isLaserEnabled: () => get('laser', '0') === '1',
     setLaserEnabled: (v) => set('laser', v ? '1' : '0'),
+
+    isRealismEnabled: () => get('realism', '0') === '1',
+    setRealismEnabled: (v) => set('realism', v ? '1' : '0'),
     
     isFpsEnabled: () => get('fps', '0') === '1',
 setFpsEnabled: (v) => set('fps', v ? '1' : '0'),

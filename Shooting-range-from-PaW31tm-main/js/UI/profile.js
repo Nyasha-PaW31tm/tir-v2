@@ -142,6 +142,9 @@ const Profile = (() => {
       }
     }
 
+    /* Пол */
+    updateGenderUI();
+
     /* Фон профиля — применяем к карточке */
     const card = document.querySelector('#screenProfile .profile-card');
     if (card && p.profile_bg){
@@ -160,6 +163,7 @@ const Profile = (() => {
      ═══════════════════════════════════════════════════════════════ */
 
   function renderSettings(){
+    updateGenderUI();
     if (!cachedData){
       API.getProfileExtended().then(d => {
         if (d && d.ok){ cachedData = d; checkNameCooldown(); }
@@ -501,7 +505,128 @@ grid.innerHTML = visibleFrames.map(f => {
      ИНИЦИАЛИЗАЦИЯ
      ═══════════════════════════════════════════════════════════════ */
 
+
+  /* ═══════════════════════════════════════════════════════════════
+     ПОЛ ИГРОКА
+     • gender: 'male' | 'female' | null (не выбран)
+     • gender_hidden: скрыт ли от других игроков (владелец видит всегда)
+     • хранится на сервере (привязан к аккаунту) + локальная копия-страховка
+     • позже будет влиять на сюжет, отношения и внешний вид персонажа:
+       читать через Profile.getGender()
+     ═══════════════════════════════════════════════════════════════ */
+  const GENDERS = {
+    male:   { ico: '♂', name: 'Мужской' },
+    female: { ico: '♀', name: 'Женский' }
+  };
+  let pendingGender = null;
+
+  const validGender = g => (g === 'male' || g === 'female') ? g : null;
+  const truthy = v => v === true || v === 1 || v === '1' || v === 'true';
+
+  function readGender(){
+    const p = cachedData || {};
+    const server = validGender(p.gender);
+    const local  = validGender(Storage.get('gender', null));
+    return server || local || null;
+  }
+  function readGenderHidden(){
+    const p = cachedData || {};
+    if (p.gender_hidden !== undefined && p.gender_hidden !== null) return truthy(p.gender_hidden);
+    return Storage.get('gender_hidden', '0') === '1';
+  }
+
+  /* Отправка на сервер; локально сохраняем в любом случае */
+  async function saveGenderFields(fields){
+    if ('gender' in fields) Storage.set('gender', fields.gender || '');
+    if ('gender_hidden' in fields) Storage.set('gender_hidden', fields.gender_hidden ? '1' : '0');
+    if (!cachedData) cachedData = {};
+    Object.assign(cachedData, fields);
+    updateGenderUI();
+    try {
+      const resp = await API.setProfile(fields);
+      return !!(resp && resp.ok);
+    } catch(e){ return false; }
+  }
+
+  function updateGenderUI(){
+    const g = readGender(), hidden = readGenderHidden();
+
+    /* значок в шапке профиля */
+    const badge = document.getElementById('profileGender');
+    if (badge){
+      if (g){
+        badge.className = 'profile-gender ' + g + (hidden ? ' is-hidden' : '');
+        badge.textContent = GENDERS[g].ico + ' ' + GENDERS[g].name + (hidden ? ' · 🔒 скрыт' : '');
+        badge.title = hidden ? 'Другие игроки этого не видят' : '';
+      } else {
+        badge.className = 'profile-gender hidden';
+        badge.textContent = '';
+      }
+    }
+
+    /* кнопка в профиле */
+    const btn = document.getElementById('profileGenderBtn');
+    if (btn) btn.textContent = g ? (GENDERS[g].ico + ' Пол: ' + GENDERS[g].name) : '⚧ Выбрать пол';
+
+    /* тумблер приватности */
+    const tg = document.getElementById('genderHideToggle');
+    if (tg){
+      tg.textContent = hidden ? 'ВКЛ' : 'ВЫКЛ';
+      tg.classList.toggle('on', hidden);
+      tg.classList.toggle('off', !hidden);
+    }
+  }
+
+  function openGenderPicker(){
+    pendingGender = null;
+    Menu.showScreen('genderPicker');
+    renderGenderPicker();
+  }
+
+  function renderGenderPicker(){
+    const cur = readGender();
+    document.querySelectorAll('#genderPicker .gender-opt').forEach(el => {
+      const g = el.dataset.gender;
+      el.classList.toggle('active', (pendingGender || cur) === g);
+      el.onclick = () => { pendingGender = g; renderGenderPicker(); };
+    });
+    const save = document.getElementById('genderSave');
+    if (save){
+      save.disabled = !pendingGender || pendingGender === cur;
+      save.onclick = onGenderSave;
+    }
+    const close = document.getElementById('genderPickerClose');
+    if (close) close.onclick = () => { Menu.showScreen('screenProfile'); updateGenderUI(); };
+  }
+
+  async function onGenderSave(){
+    if (!pendingGender) return;
+    const save = document.getElementById('genderSave');
+    if (save){ save.disabled = true; save.textContent = '⏳ СОХРАНЯЕМ...'; }
+    const ok = await saveGenderFields({ gender: pendingGender });
+    if (save) save.textContent = 'СОХРАНИТЬ';
+    showToast(ok ? '✅ Пол сохранён' : '⚠️ Сохранено локально');
+    pendingGender = null;
+    Menu.showScreen('screenProfile');
+    updateGenderUI();
+  }
+
+  async function onGenderHideToggle(){
+    const next = !readGenderHidden();
+    const ok = await saveGenderFields({ gender_hidden: next ? 1 : 0 });
+    showToast(next ? '🙈 Пол скрыт от других' : '👁 Пол виден другим');
+    if (!ok) console.warn('[profile] gender_hidden: сервер не подтвердил, сохранено локально');
+  }
+
+  function getGender(){ return readGender(); }
+
   function init(){
+    const gBtn = document.getElementById('profileGenderBtn');
+    if (gBtn) gBtn.onclick = openGenderPicker;
+    const gTg = document.getElementById('genderHideToggle');
+    if (gTg) gTg.onclick = onGenderHideToggle;
+    updateGenderUI();
+
     const shareBtn = document.getElementById('profileShareBtn');
     if (shareBtn){
       shareBtn.onclick = async () => {
@@ -517,7 +642,8 @@ grid.innerHTML = visibleFrames.map(f => {
           `👤 ${name}\n` +
           `🏆 Рекорд: ${score}\n` +
           `📊 Забегов: ${runs}\n` +
-          `🔥 Комбо: ${combo}`;
+          `🔥 Комбо: ${combo}` +
+          ((readGender() && !readGenderHidden()) ? `\n${GENDERS[readGender()].ico} ${GENDERS[readGender()].name}` : '');
 
         const url = 'https://t.me/Hen_Nyasha_bot';
 
@@ -539,5 +665,5 @@ grid.innerHTML = visibleFrames.map(f => {
     init();
   }
 
-  return { render, renderSettings, applyData };
+  return { render, renderSettings, applyData, getGender, isGenderHidden: readGenderHidden };
 })();

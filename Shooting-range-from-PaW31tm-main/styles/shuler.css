@@ -1,0 +1,293 @@
+/* ═══════════════════════════════════════════════════════════════
+   КАРТОЧНЫЙ ШУЛЕР — ШАГ 2: стол, карты, рука веером, анимации
+   Всё живёт внутри .sh-table (position:fixed; inset:0) — класс можно
+   вешать на любой оверлей Тира, на остальную игру стили не влияют.
+   ═══════════════════════════════════════════════════════════════ */
+
+.sh-table{
+  --cw: min(21vw, 88px);                 /* ширина карты в руке — единственная «ручка» размера */
+  position: fixed; inset: 0; z-index: 30;
+  display: flex; flex-direction: column;
+  overflow: hidden;
+  color: #e8ecf4;
+  font-family: Arial, sans-serif;
+  user-select: none; -webkit-user-select: none;
+  touch-action: none;
+  background: radial-gradient(120% 70% at 50% 45%, #1a1428 0%, #0b0d17 58%, #05060b 100%);
+}
+.sh-table::before{                       /* линии развёртки + виньетка */
+  content: ""; position: absolute; inset: 0; pointer-events: none; z-index: 1;
+  background:
+    radial-gradient(100% 80% at 50% 50%, transparent 55%, rgba(0,0,0,.55) 100%),
+    repeating-linear-gradient(0deg, rgba(255,255,255,.022) 0 1px, transparent 1px 3px);
+}
+.sh-table > *{ position: relative; z-index: 2; }
+.sh-table > .sh-fx{ position: fixed; z-index: 60; }
+.sh-hidden{ display: none !important; }
+
+/* ═══════════════════ КАРТА ═══════════════════ */
+.sh-card{
+  --c: #888; --cg: rgba(255,255,255,.3);
+  position: relative;
+  width: var(--cw); height: calc(var(--cw) * 1.5);
+  border-radius: calc(var(--cw) * .11);
+  background: #0c0e18;
+  border: 2px solid var(--c);
+  box-shadow: 0 0 10px var(--cg), inset 0 0 14px rgba(0,0,0,.85);
+  overflow: hidden;
+  flex: none;
+}
+.sh-card svg{ width: 100%; height: 100%; display: block; }
+.sh-card.c-red{    --c:#ff2d55; --cg:rgba(255,45,85,.55); }
+.sh-card.c-blue{   --c:#1fa2ff; --cg:rgba(31,162,255,.55); }
+.sh-card.c-green{  --c:#2dff7a; --cg:rgba(45,255,122,.5); }
+.sh-card.c-yellow{ --c:#ffe14a; --cg:rgba(255,225,74,.5); }
+.sh-card.c-wild{   --c:#c9d1ff; --cg:rgba(180,160,255,.5); }
+.sh-card.back{     --c:#ff2d55; --cg:rgba(255,45,85,.35); background: #11060c; }
+
+/* ═══════════════════ СОПЕРНИК (сверху) ═══════════════════ */
+.sh-opp{
+  flex: 0 0 22%;
+  display: flex; flex-direction: column; align-items: center;
+  padding-top: max(12px, env(safe-area-inset-top));
+}
+.sh-opp-head{
+  display: flex; align-items: center; gap: 10px;
+  font-size: 13px; font-weight: 800; letter-spacing: 1.5px; text-transform: uppercase;
+  color: #9aa3b8; transition: color .2s, text-shadow .2s;
+}
+.sh-opp.active .sh-opp-head{ color: #ff7a95; text-shadow: 0 0 10px #ff2d55; }
+.sh-badge{
+  min-width: 26px; text-align: center;
+  background: #ff2d55; color: #fff;
+  border-radius: 999px; padding: 2px 9px; font-size: 12px;
+}
+.sh-opp-fan{
+  --cw: min(11vw, 46px);                 /* карты соперника мельче */
+  position: relative; width: 100%;
+  height: calc(var(--cw) * 1.5 + 6px);
+  margin-top: 10px;
+}
+.sh-opp-fan .sh-card{
+  position: absolute; left: 50%; top: 0;
+  transform-origin: 50% 170%;
+  transform: translateX(calc(-50% + var(--i) * var(--cw) * var(--s))) rotate(calc(var(--i) * var(--a)));
+}
+
+/* ═══════════════════ ЦЕНТР: колода и сброс ═══════════════════ */
+.sh-mid{
+  flex: 1;
+  display: flex; align-items: center; justify-content: center;
+  gap: 14vw;
+  position: relative;
+}
+.sh-deck{ position: relative; width: var(--cw); height: calc(var(--cw) * 1.5); cursor: pointer; }
+.sh-deck .sh-card{ position: absolute; left: 0; top: 0; }
+.sh-deck.empty{ opacity: .35; }
+.sh-deck.hint .sh-card:last-of-type{ animation: shHint 1s ease-in-out infinite alternate; }
+@keyframes shHint{
+  from{ box-shadow: 0 0 8px rgba(255,45,85,.35), inset 0 0 14px rgba(0,0,0,.85); }
+  to  { box-shadow: 0 0 26px rgba(255,45,85,.95), inset 0 0 14px rgba(0,0,0,.85); }
+}
+.sh-count{
+  position: absolute; left: 0; right: 0; top: 100%; margin-top: 10px;
+  text-align: center; font-size: 12px; font-weight: 700; opacity: .65;
+}
+
+.sh-discard{ position: relative; width: var(--cw); height: calc(var(--cw) * 1.5); }
+.sh-ring{                                 /* кольцо текущего цвета */
+  position: absolute; inset: -12px;
+  border-radius: 16px;
+  border: 2px solid var(--rc, #555);
+  box-shadow: 0 0 18px var(--rg, transparent), inset 0 0 14px var(--rg, transparent);
+  transition: border-color .3s, box-shadow .3s;
+}
+.sh-pile .sh-card{ position: absolute; left: 0; top: 0; }
+.sh-dot{                                  /* выбранный цвет на дикой карте */
+  position: absolute; right: -6px; top: -6px; z-index: 5;
+  width: 18px; height: 18px; border-radius: 50%;
+  background: var(--dc, #fff);
+  border: 2px solid #fff; box-shadow: 0 0 10px var(--dc, #fff);
+}
+.sh-pend{
+  position: absolute; top: -34px; left: 50%; transform: translateX(-50%);
+  background: #ff2d55; color: #fff; font-weight: 900; font-size: 13px;
+  padding: 3px 11px; border-radius: 999px; white-space: nowrap;
+  box-shadow: 0 0 14px #ff2d55;
+  animation: shPulse .55s ease-in-out infinite alternate;
+}
+.sh-dir{
+  position: absolute; top: 100%; left: 50%; margin-top: 14px;
+  font-size: 22px; line-height: 1; color: #7d86a0;
+  animation: shSpin 6s linear infinite;
+}
+@keyframes shSpin{ from{ transform: translateX(-50%) rotate(0); } to{ transform: translateX(-50%) rotate(360deg); } }
+@keyframes shPulse{ from{ transform: translateX(-50%) scale(1); } to{ transform: translateX(-50%) scale(1.08); } }
+
+/* ═══════════════════ ИГРОК (снизу) ═══════════════════ */
+.sh-me{
+  flex: 0 0 40%;
+  display: flex; flex-direction: column;
+  padding-bottom: env(safe-area-inset-bottom);
+}
+.sh-bar{
+  display: flex; align-items: center; justify-content: space-between;
+  gap: 8px; padding: 0 12px; min-height: 44px;
+}
+.sh-status{ font-size: 13px; font-weight: 700; color: #aab3c8; max-width: 62%; }
+.sh-status.me{ color: #fff; text-shadow: 0 0 10px rgba(255,255,255,.35); }
+.sh-actions{ display: flex; gap: 8px; align-items: center; }
+
+.sh-btn{
+  border: 2px solid #4a5370; background: rgba(255,255,255,.06);
+  color: #dfe5f5; font-weight: 900; font-size: 13px; letter-spacing: 1.5px;
+  padding: 9px 16px; border-radius: 999px; cursor: pointer;
+}
+.sh-btn:active{ transform: scale(.95); }
+.sh-uno{
+  position: relative; overflow: hidden;
+  min-width: 86px; padding: 10px 18px;
+  border: 2px solid #ff2d55; border-radius: 999px;
+  background: rgba(255,45,85,.12); color: #ff7a95;
+  font-weight: 900; font-size: 15px; letter-spacing: 2px; cursor: pointer;
+}
+.sh-uno:active{ transform: scale(.95); }
+.sh-uno.urgent{
+  background: #ff2d55; color: #fff;
+  box-shadow: 0 0 22px #ff2d55;
+  animation: shUnoPulse .45s ease-in-out infinite alternate;
+}
+.sh-uno .bar{
+  position: absolute; left: 0; bottom: 0; width: 100%; height: 4px;
+  background: #fff; transform-origin: 0 50%; transform: scaleX(0);
+}
+@keyframes shUnoPulse{ from{ transform: scale(1); } to{ transform: scale(1.07); } }
+@keyframes shBar{ from{ transform: scaleX(1); } to{ transform: scaleX(0); } }
+
+/* ─── рука веером ─── */
+.sh-hand{ 
+    position: relative; 
+    flex: 1; 
+    width: 100%; /* Обязательно на всю ширину */
+    min-height: calc(var(--cw) * 1.5 + 54px); 
+    touch-action: none; 
+    padding-bottom: 10px;
+}
+.sh-hand .sh-card{
+    position: absolute; 
+    bottom: 0;
+    left: 50%; /* База - центр экрана */
+    
+    /* Смещаем на -50% (чтобы отцентрировать саму карту) + добавляем наши переменные из JS */
+    transform: translate(calc(-50% + var(--x)), var(--y)) rotate(var(--r));
+    transform-origin: 50% 130%;
+    transition: transform .2s cubic-bezier(0.2, 0.8, 0.2, 1), filter .2s ease, box-shadow .2s ease;
+}
+
+/* Когда ты нажимаешь на карту, она поднимается вверх, выпрямляется и выходит на передний план */
+.sh-hand .sh-card.ok:active {
+    transform: translate(calc(-50% + var(--x)), calc(var(--y) - 30px)) rotate(0deg) !important;
+    z-index: 50 !important;
+    cursor: pointer;
+}
+
+/* Затемненные карты (которыми нельзя сходить) */
+.sh-hand .sh-card.no { 
+    filter: brightness(.45) saturate(.55); 
+}
+
+/* Свечение карт, которыми можно сходить */
+.sh-hand .sh-card.ok { 
+    box-shadow: 0 0 16px var(--cg), 0 0 2px #fff, inset 0 0 14px rgba(0,0,0,.85); 
+}
+
+/* ═══════════════════ ПОВЕРХНОСТИ ПОВЕРХ ВСЕГО ═══════════════════ */
+.sh-fx{ inset: 0; pointer-events: none; }
+.sh-fly{ position: absolute; will-change: transform; }
+.sh-fly .sh-card{ width: 100%; height: 100%; }
+
+.sh-banner{
+  position: absolute; left: 0; right: 0; top: 36%;
+  text-align: center;
+  font: 900 clamp(26px, 9vw, 44px) Arial, sans-serif;
+  letter-spacing: 4px;
+  color: var(--bc, #ff2d55);
+  text-shadow: 0 0 14px var(--bc, #ff2d55), 0 0 34px var(--bc, #ff2d55);
+  opacity: 0; pointer-events: none; z-index: 40;
+}
+.sh-banner.show{ animation: shBanner .95s ease-out; }
+@keyframes shBanner{
+  0%  { opacity: 0; transform: scale(.5); }
+  15% { opacity: 1; transform: scale(1.15); }
+  70% { opacity: 1; transform: scale(1); }
+  100%{ opacity: 0; transform: scale(1.06); }
+}
+
+/* выбор цвета для дикой */
+.sh-picker{
+  position: absolute; inset: 0; z-index: 70;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 22px;
+  background: rgba(3,4,8,.85);
+  -webkit-backdrop-filter: blur(4px); backdrop-filter: blur(4px);
+  pointer-events: auto;
+}
+.sh-picker h3{ margin: 0; font-size: 16px; letter-spacing: 3px; color: #fff; text-shadow: 0 0 10px rgba(255,255,255,.5); }
+.sh-picker-row{ display: grid; grid-template-columns: repeat(2, 80px); gap: 16px; }
+.sh-pick{
+  width: 80px; height: 80px; border-radius: 50%;
+  border: 3px solid rgba(255,255,255,0.2); background: var(--pc);
+  box-shadow: 0 0 20px var(--pg);
+  cursor: pointer;
+  transition: transform 0.1s;
+}
+.sh-pick:active{ transform: scale(.9); border-color: #fff; }
+
+/* Оверлей конца партии */
+.sh-end{
+  position: absolute; inset: 0; z-index: 80;
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  background: rgba(3,4,8,.9);
+  font-weight: 900; font-size: 32px; letter-spacing: 3px; text-align: center;
+  -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px);
+  animation: fadeIn 0.5s ease-out;
+}
+
+.sh-end{
+  position: absolute; inset: 0; z-index: 80;
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  background: rgba(3,4,8,.9);
+  font-weight: 900; font-size: 32px; letter-spacing: 3px; text-align: center;
+  -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px);
+  animation: fadeIn 0.5s ease-out;
+  pointer-events: auto; /* 👈 И ВОТ ЭТО, чтобы кнопка "ЗАНОВО" работала */
+}
+
+.sh-table{
+  --cw: min(21vw, 88px);
+  position: fixed; inset: 0; z-index: 30;
+  display: flex; flex-direction: column;
+  overflow: hidden;
+  color: #e8ecf4;
+  font-family: Arial, sans-serif;
+  user-select: none; -webkit-user-select: none;
+  touch-action: none;
+  
+  /* 👇 МАГИЯ КАРТОЧНОГО СТОЛА */
+  background-color: #110d14; /* Темная основа */
+  background-image: 
+    /* Мягкий свет в центре (как от лампы) */
+    radial-gradient(circle at 50% 50%, rgba(80, 40, 60, 0.4) 0%, transparent 60%),
+    /* Текстура ткани сукна */
+    repeating-linear-gradient(45deg, rgba(0,0,0,0.1) 0px, rgba(0,0,0,0.1) 1px, transparent 1px, transparent 4px),
+    repeating-linear-gradient(-45deg, rgba(0,0,0,0.1) 0px, rgba(0,0,0,0.1) 1px, transparent 1px, transparent 4px);
+  background-size: 100% 100%, 8px 8px, 8px 8px;
+}
+
+/* Убираем линии развертки, которые были раньше, они тут не нужны */
+.sh-table::before {
+  content: ""; position: absolute; inset: 0; pointer-events: none; z-index: 1;
+  background: radial-gradient(100% 80% at 50% 50%, transparent 40%, rgba(0,0,0,.8) 100%); /* Виньетка по краям */
+}
+
+@keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+

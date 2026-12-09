@@ -1,0 +1,182 @@
+/* ═══════════════════════════════════════════════════════════════
+   ФОН: НОЧЬ   (data-bg="night")
+   Непроглядная ночь: тёмное небо, звёзды, линия горизонта с лесом
+   и руинами, дрейфующий дым, далёкие вспышки (их создаёт js/night.js).
+   Слой тьмы с «налобным фонарём» — тоже js/night.js (canvas #nightDark).
+
+   Горизонт = 57% высоты #range (там кончаются дорожки мишеней).
+   Если съедет — меняй вместе: --nt-horizon, 46.25% (лес), 43% (земля).
+   Положить: skins/bg-night.css
+   ═══════════════════════════════════════════════════════════════ */
+
+body[data-bg="night"]{
+  --bg-top: #02030a;
+  --bg-bottom: #020206;
+  --body-bg: #020206;
+  --nt-horizon: 57%;
+}
+
+/* ═══ НЕБО + ЗВЁЗДЫ + ЗАРЕВО + ЗЕМЛЯ + ЛЕС ═══ */
+body[data-bg="night"] #range{
+  isolation: isolate;
+  overflow: hidden;
+  background:
+    /* лес и руины на горизонте (низ полосы = линия горизонта) */
+    url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20width='800'%20height='120'%20viewBox='0%200%20800%20120'%3E%3Cpath%20fill='%23030409'%20d='M0%20120V84%20Q22%2080%2042%2082%20L57%2027%20L72%2082%20Q96%2084%20120%2079%20L137%2045%20L154%2080%20Q175%2082%20198%2078%20L218%2020%20L238%2079%20L264%2082%20L282%2049%20L300%2081%20Q330%2083%20350%2077%20L369%2033%20L388%2078%20L414%2082%20L433%2054%20L452%2081%20Q476%2083%20500%2078%20L521%2018%20L542%2080%20L566%2082%20L584%2046%20L602%2080%20Q628%2083%20650%2077%20L670%2030%20L690%2079%20Q714%2082%20735%2078%20L752%2050%20L770%2080%20Q786%2082%20800%2084%20V120Z'/%3E%3C/svg%3E") repeat-x center 46.25% / auto 20%,
+    linear-gradient(180deg, rgba(95,75,65,calc(var(--dawn,0)*.55)), rgba(45,38,36,calc(var(--dawn,0)*.4))) 0 100% / 100% 43% no-repeat,
+
+    /* земля (нижние 43%) */
+    linear-gradient(180deg, #05060c 0%, #020206 100%) 0 100% / 100% 43% no-repeat,
+    /* далёкое зарево у горизонта */
+    radial-gradient(ellipse 55% 9% at 28% 57%, rgba(160,72,28,.30), transparent 100%),
+    radial-gradient(ellipse 40% 7% at 78% 57%, rgba(120,50,30,.22), transparent 100%),
+    radial-gradient(circle 90px at 50% 57%, rgba(255,235,170,calc(var(--dawn,0)*.9)), transparent) no-repeat,
+linear-gradient(180deg, rgba(70,100,165,calc(var(--dawn,0)*.95)) 0%, rgba(225,135,105,calc(var(--dawn,0)*.9)) 48%, rgba(255,195,115,calc(var(--dawn,0)*.95)) 57%, transparent 57%) 0 0 / 100% 100% no-repeat,
+    /* звёзды */
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 260 260'%3E%3Cg fill='%23ffffff'%3E%3Ccircle cx='18' cy='22' r='.9' opacity='.8'/%3E%3Ccircle cx='71' cy='9' r='.7' opacity='.6'/%3E%3Ccircle cx='107' cy='48' r='1.1' opacity='.85'/%3E%3Ccircle cx='150' cy='18' r='.7' opacity='.55'/%3E%3Ccircle cx='198' cy='61' r='.9' opacity='.75'/%3E%3Ccircle cx='241' cy='14' r='.7' opacity='.6'/%3E%3Ccircle cx='36' cy='91' r='.7' opacity='.55'/%3E%3Ccircle cx='130' cy='102' r='.9' opacity='.7'/%3E%3Ccircle cx='217' cy='118' r='.7' opacity='.5'/%3E%3Ccircle cx='82' cy='141' r='1' opacity='.75'/%3E%3Ccircle cx='170' cy='150' r='.7' opacity='.5'/%3E%3Ccircle cx='24' cy='181' r='.8' opacity='.6'/%3E%3Ccircle cx='114' cy='196' r='.7' opacity='.5'/%3E%3C/g%3E%3C/svg%3E") repeat 0 0 / 260px 260px,
+    /* небо */
+    linear-gradient(180deg, #01020a 0%, #040916 35%, #0a1124 52%, #1a1420 57%, #02030a 100%);
+}
+
+/* ═══ ДЫМ У ГОРИЗОНТА (::before) — дрейфует ═══ */
+body[data-bg="night"] #range::before{
+  content: "";
+  position: absolute;
+  left: 0; width: 200%;
+  top: calc(var(--nt-horizon) - 60px);
+  height: 110px;
+  z-index: -1;
+  pointer-events: none;
+  background:
+    radial-gradient(ellipse closest-side at 50% 55%, rgba(120,120,140,.22), transparent) 0 0 / 25% 100% repeat-x,
+    radial-gradient(ellipse closest-side at 50% 60%, rgba(90,90,110,.20), transparent) 0 0 / 50% 100% repeat-x,
+    radial-gradient(ellipse closest-side at 50% 50%, rgba(150,110,90,.12), transparent) 0 0 / 12.5% 100% repeat-x;
+  will-change: transform;
+  animation: nightSmoke 60s linear infinite reverse;
+}
+@keyframes nightSmoke{
+  from{ transform: translate3d(0,0,0); }
+  to  { transform: translate3d(-50%,0,0); }
+}
+
+/* ═══ СЛОЙ ТЬМЫ (canvas создаёт js/night.js) ═══
+   Между мишенями (z 4) и ружьём (z 7). */
+#nightDark{
+  display: none;
+  position: absolute;
+  left: 0; top: 0;
+  width: 100%; height: 100%;
+  z-index: 8; /* было 6 — теперь тьма перекрывает оружие */
+  pointer-events: none;
+}
+body[data-bg="night"] #nightDark{ display: block; }
+
+/* ═══ ДАЛЁКАЯ ВСПЫШКА НА ГОРИЗОНТЕ (div создаёт js/night.js) ═══
+   Лежит НАД тьмой — вспышки видны всегда, это часть атмосферы. */
+.night-flash{
+  position: absolute;
+  width: 150px; height: 80px;
+  margin: -40px 0 0 -75px;
+  border-radius: 50%;
+  background: radial-gradient(ellipse,
+    rgba(255,205,130,.95) 0%, rgba(255,120,40,.5) 35%, transparent 70%);
+  z-index: 6;
+  pointer-events: none;
+  opacity: 0;
+  animation: nightFlash .7s ease-out forwards;
+}
+@keyframes nightFlash{
+  0%  { opacity: 0;  transform: scale(.5); }
+  10% { opacity: .9; transform: scale(1); }
+  100%{ opacity: 0;  transform: scale(1.5); }
+}
+
+/* ═══ ШАПКА / КНОПКИ / ЛАЗЕР ═══ */
+body[data-bg="night"] .top{ background: #04060c; border-bottom-color: #141c30; }
+body[data-bg="night"] .controls{ background: #04060c; }
+body[data-bg="night"] #laser{
+  background: rgba(255,215,150,.95);
+  box-shadow: 0 0 8px rgba(255,215,150,1);
+}
+body[data-bg="night"] #laser:after{ background: #ffd79a; box-shadow: 0 0 12px #ffd79a; }
+
+@media (prefers-reduced-motion: reduce){
+  body[data-bg="night"] #range::before{ animation: none; }
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   КНОПКА ФОНА В НАСТРОЙКАХ: название, яркость, ползунок, бонус очков
+   ═══════════════════════════════════════════════════════════════ */
+.bg-row .bg-btn-night{
+  grid-column: 1 / -1 !important;
+  display: block;
+  text-align: left;
+  padding: 14px 16px !important;
+  font-size: 14px !important;
+  background: linear-gradient(135deg, #02030a 0%, #0a1226 60%, #1a1420 100%) !important;
+  color: #fff !important;
+  cursor: pointer;
+}
+.bg-btn-night .night-head{
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+}
+.bg-btn-night .bg-name{ font-weight: 800; letter-spacing: .5px; }
+.bg-btn-night .night-pts{
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(255,210,60,.16);
+  border: 1px solid rgba(255,210,60,.4);
+  color: #ffd23c;
+  font-size: 11px;
+  font-weight: 900;
+  white-space: nowrap;
+}
+.bg-btn-night .night-bright{
+  margin: 8px 0 6px;
+  font-size: 12px;
+  font-weight: 700;
+  color: #aeb7c5;
+}
+.bg-btn-night .night-bright b{ color: #fff; }
+
+#nightSlider{
+  display: block;
+  width: 100%;
+  margin: 0;
+  height: 8px;
+  -webkit-appearance: none;
+  appearance: none;
+  border-radius: 999px;
+  background: rgba(255,255,255,.16);
+  outline: none;
+  touch-action: none;
+}
+#nightSlider::-webkit-slider-thumb{
+  -webkit-appearance: none;
+  width: 26px; height: 26px;
+  border-radius: 50%;
+  background: #ffd23c;
+  box-shadow: 0 0 10px rgba(255,210,60,.7);
+  cursor: pointer;
+}
+#nightSlider::-moz-range-thumb{
+  width: 26px; height: 26px;
+  border: 0;
+  border-radius: 50%;
+  background: #ffd23c;
+  box-shadow: 0 0 10px rgba(255,210,60,.7);
+}
+
+#nightHud{
+  position: absolute; top: 12px; left: 50%; transform: translateX(-50%);
+  z-index: 20; display: flex; align-items: center; gap: 8px;
+  width: min(52vw, 230px); padding: 6px 12px; border-radius: 999px;
+  background: rgba(5,8,16,.7); border: 1px solid rgba(255,255,255,.14);
+  pointer-events: none;
+}
+#nightHud .nh-bar{ flex: 1; height: 6px; border-radius: 99px; background: rgba(255,255,255,.14); overflow: hidden; }
+#nightHud .nh-bar i{ display: block; height: 100%; width: 0; background: linear-gradient(90deg,#5a7ac8,#ffb868); transition: width .5s linear; }
+#nightHud .nh-time{ font-size: 12px; font-weight: 800; min-width: 34px; text-align: right; font-variant-numeric: tabular-nums; }

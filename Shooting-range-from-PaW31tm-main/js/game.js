@@ -274,6 +274,7 @@ const Game = (() => {
 }
 
   function spawn() {
+  if (window._miniGame && window._miniGame.noSpawn) return;   /* Night Shift: свои враги */
   const maxTargets = window._mlrsActive ? (window._mlrsMaxTargets || 22) : 5;
   if (!game || targets.length >= maxTargets) return;
 
@@ -597,7 +598,7 @@ if (laneSlots + slots > laneMax) { setTimeout(spawn, 120); return; }
      ОЧКИ
      ═══════════════════════════════════════════════════════════════ */
   function addScore(points){
-    score += points * (laserEnabled ? LASER_PENALTY : 1);
+    score += points * (laserEnabled ? LASER_PENALTY : 1) * (window.Realism ? Realism.scoreMult() : 1);
   }
 
 /* ═══════════════════════════════════════════════════════════════
@@ -830,6 +831,15 @@ function hitTargetMLRS(t){
     updateRifle();
   }
 
+  /* ★ РЕАЛИЗМ: прицел + колебание (в %). Без режима = обычный aimX/aimY */
+  function effAim(){
+    if (window.Realism && Realism.isActive()){
+      const o = Realism.getOffset();
+      return { x: Math.max(3, Math.min(97, aimX + o.x)), y: Math.max(3, Math.min(65, aimY + o.y)) };
+    }
+    return { x: aimX, y: aimY };
+  }
+
   function getAimGeom(){
     const r = range.getBoundingClientRect();
     const pivotX = r.width / 2, pivotY = r.height - 18;
@@ -839,8 +849,9 @@ function hitTargetMLRS(t){
       tx = ultAimTarget.x;
       ty = ultAimTarget.y;
     } else {
-      tx = aimX / 100 * r.width;
-      ty = aimY / 100 * r.height;
+      const ea = effAim();
+      tx = ea.x / 100 * r.width;
+      ty = ea.y / 100 * r.height;
     }
 
     const angle = Math.atan2(tx - pivotX, pivotY - ty) * 180 / Math.PI;
@@ -978,7 +989,8 @@ function hitTargetMLRS(t){
 
     spawnBullet(0, 0, false);
 
-    const hit = findHit(aimX, aimY);
+    const ea = effAim();
+    const hit = findHit(ea.x, ea.y);
     if (hit) hitTarget(hit); else miss();
   }
 
@@ -1028,8 +1040,9 @@ function hitTargetMLRS(t){
       spawnShell();
 
       const r = range.getBoundingClientRect();
-      const bulletAimX = aimX + (offsetX / r.width) * 100;
-      const bulletAimY = aimY + (offsetY / r.height) * 100;
+      const ea = effAim();
+      const bulletAimX = ea.x + (offsetX / r.width) * 100;
+      const bulletAimY = ea.y + (offsetY / r.height) * 100;
 
       const hit = findHit(bulletAimX, bulletAimY);
 
@@ -1054,9 +1067,12 @@ function hitTargetMLRS(t){
      ГЛАВНЫЙ ВЫСТРЕЛ
      ═══════════════════════════════════════════════════════════════ */
   function fire(){
+  if (window._miniGame && window._miniGame.blocksFire && window._miniGame.blocksFire()) return;   /* Night Shift: в приседе стрелять нельзя */
+  if (window.Realism && Realism.blocksFire()) return;
   if (!game) return;
   if (isFiring) return;
   if (window._laserActive) return;
+  if (window._miniGame && window._miniGame.onFire) window._miniGame.onFire();   /* Night Shift: ответный огонь для анти-AFK */
 
   /* ★ Модульное оружие (дробовик и будущее) */
   if (typeof Weapons !== 'undefined' && Weapons.fire()){
@@ -1244,7 +1260,7 @@ function hitTargetMLRS(t){
       ults: runStats.ultCount,
       maxCombo: +runStats.maxComboMult.toFixed(1),
       mode: runStats.mode,
-      laser: runStats.laser,
+      laser: runStats.laser, realism: runStats.realism,
       date: new Date().toLocaleDateString('ru-RU')
     });
     Storage.setHistory(history.slice(0, 10));
@@ -1272,13 +1288,15 @@ function hitTargetMLRS(t){
     game = true;
 
     laserEnabled = Storage.isLaserEnabled();
+    if (window.Realism) Realism.onStart();
     personalBest = Storage.getPersonalBest();
 
     runStats = {
       shotCount: 0, ultCount: 0, maxComboMult: 1,
       startTime: performance.now(), duration: 0,
       mode: Storage.isInfiniteMode() ? 'infinite' : 'normal',
-      laser: laserEnabled
+      laser: laserEnabled,
+      realism: !!(window.Realism && Realism.isActive())
     };
 
     updateUI();
@@ -1304,6 +1322,7 @@ function hitTargetMLRS(t){
     spawnTimer = setInterval(() => { if (game) spawn(); }, 1000);
     cancelAnimationFrame(raf);
     raf = requestAnimationFrame(loop);
+    if (window._miniGame && window._miniGame.onStart) window._miniGame.onStart();
   }
 
   /* ═══════════════════════════════════════════════════════════════
@@ -1312,6 +1331,7 @@ function hitTargetMLRS(t){
   async function finish(win){
     game = false;
     isFiring = false;
+    if (window.Realism) Realism.onStop();
     clearInterval(spawnTimer);
     cancelAnimationFrame(raf);
     stopHeat();
@@ -1328,13 +1348,13 @@ function hitTargetMLRS(t){
     runStats.duration = Math.round((performance.now() - runStats.startTime) / 1000);
     const coinsEarnedLocal = Math.floor(score / COINS_PER_POINTS);
 
-    if (score > personalBest){
+    if (score > personalBest && !window._miniGame){
       personalBest = Math.floor(score);
       Storage.setPersonalBest(personalBest);
     }
-    if (win && !Storage.isInfiniteUnlocked()) Storage.unlockInfinite();
+    if (win && !window._miniGame && !Storage.isInfiniteUnlocked()) Storage.unlockInfinite();
 
-    saveToHistory(win);
+    if (!window._miniGame) saveToHistory(win);
 
     document.getElementById('endTitle').textContent = win ? 'ПОБЕДА!' : 'ИГРА ОКОНЧЕНА';
     document.getElementById('endReason').textContent = win
@@ -1357,8 +1377,10 @@ function hitTargetMLRS(t){
       catwifeEl.classList.toggle('hidden', !showCatwife);
     }
 
+    if (window._miniGame && window._miniGame.onEnd) window._miniGame.onEnd(win);   /* Night Shift: свой экран финиша */
     endScreen.classList.remove('hidden');
 
+    if (window._miniGame) return;   /* мини-игра: на сервер не отправляем */
     try {
       const serverResp = await Sync.submitRun({
         score: Math.floor(score),
@@ -1368,7 +1390,7 @@ function hitTargetMLRS(t){
         maxCombo: runStats.maxComboMult,
         isWin: win,
         mode: runStats.mode,
-        laser: runStats.laser
+        laser: runStats.laser, realism: runStats.realism
       });
       if (serverResp && typeof serverResp.coins_earned === 'number'){
         ce.textContent = '🪙 +' + serverResp.coins_earned + ' монет';
@@ -1434,21 +1456,25 @@ function hitTargetMLRS(t){
 
     runStats.duration = Math.round((performance.now() - runStats.startTime) / 1000);
 
-    if (score > personalBest){
-      personalBest = Math.floor(score);
-      Storage.setPersonalBest(personalBest);
+    if (!window._miniGame){
+      if (score > personalBest){
+        personalBest = Math.floor(score);
+        Storage.setPersonalBest(personalBest);
+      }
+
+      saveToHistory(false);
+      Sync.submitRun({
+        score: Math.floor(score), duration: runStats.duration,
+        shots: runStats.shotCount, ults: runStats.ultCount,
+        maxCombo: runStats.maxComboMult, isWin: false,
+        mode: runStats.mode, laser: runStats.laser, realism: runStats.realism
+      });
     }
 
-    saveToHistory(false);
-    Sync.submitRun({
-      score: Math.floor(score), duration: runStats.duration,
-      shots: runStats.shotCount, ults: runStats.ultCount,
-      maxCombo: runStats.maxComboMult, isWin: false,
-      mode: runStats.mode, laser: runStats.laser
-    });
-
     game = false;
+    if (window._miniGame && window._miniGame.onExit) window._miniGame.onExit();   /* Night Shift: остановить врагов и таймеры */
     isFiring = false;
+    if (window.Realism) Realism.onStop();
     clearInterval(spawnTimer);
     cancelAnimationFrame(raf);
     stopHeat();
@@ -1481,6 +1507,7 @@ function hitTargetMLRS(t){
      ГЛАВНЫЙ ЦИКЛ
      ═══════════════════════════════════════════════════════════════ */
   function loop(now){
+    if (window.Realism && game && !paused) Realism.tick(now);
     if (!game || paused) return;
 
     for (const t of [...targets]){
@@ -1550,7 +1577,7 @@ function hitTargetMLRS(t){
       updateUltCounter();
     }
 
-    if (!Storage.isInfiniteMode() && score >= WIN_SCORE){
+    if (!window._miniGame && !Storage.isInfiniteMode() && score >= WIN_SCORE){
       finish(true);
     } else {
       updateRifle();
@@ -1758,12 +1785,14 @@ async function playCutscene(){
   const wasGame = game;
   if (game) pause();
 
+  if (typeof MusicManager !== 'undefined') MusicManager.suspend('cutscene');
   try {
     /* play() стартует синхронно — жест пользователя не теряется (важно для звука) */
     await window.MLRSCutscene.play(overlay);
   } catch(e){
     console.error('[cutscene]', e);
   }
+  if (typeof MusicManager !== 'undefined') MusicManager.resume('cutscene');
 
   if (wasGame) resume();
 }
@@ -1818,13 +1847,23 @@ async function playCutscene(){
       playSfx: playSfx,
       addShot: function(){ runStats.shotCount++; totalShotCount++; },
       addRecentShot: function(){ recentShotTimestamps.push(Date.now()); },
-      getAim: function(){ return { x: aimX, y: aimY }; },
+      getAim: function(){ return effAim(); },
       findHit: findHit,
       hitTarget: hitTarget,
       hitTargetNoMiss: hitTargetNoMiss,
       miss: miss,
       resetComboSilent: resetComboSilent,
       spawnBullet: spawnBullet,
+      finish: finish,
+      removeTarget: removeTarget,
+      addEnemyTarget: function(t){          /* Night Shift: враг как обычная цель (все оружия попадают по нему сами) */
+        t.id = nextId++; t.slots = 1; t.gold = false; t.type = 'normal';
+        t.last = performance.now(); t.jumpAt = Infinity; t.telegraphing = false;
+        targets.push(t);
+        document.querySelectorAll('.lane')[t.lane].appendChild(t.el);
+        t.el.dataset.id = t.id;
+        return t;
+      },
       resetMuzzleCache: function(){ _cachedMuzzleDist = 0; _cachedMuzzleSkin = ''; }
     }
   };

@@ -49,6 +49,12 @@ const Rating = (() => {
           || l.first_name
           || 'Игрок';
 
+        /* пол: показываем, только если сервер прислал и игрок не скрыл */
+        const hiddenG = l.gender_hidden === true || l.gender_hidden === 1 || l.gender_hidden === '1';
+        const gIco = (!hiddenG && l.gender === 'male') ? '♂'
+                   : (!hiddenG && l.gender === 'female') ? '♀' : '';
+        const genderBadge = gIco ? `<span class="rating-gender ${l.gender}">${gIco}</span> ` : '';
+
         const modeBadge = l.mode === 'infinite'
           ? '<span class="mini-badge infinite">♾</span> '
           : '';
@@ -60,7 +66,7 @@ const Rating = (() => {
           <div class="rating-row ${rowClass}">
             <span class="rating-rank">${medal}</span>
             <div class="rating-name">
-              ${name}
+              ${genderBadge}${name}
               <span class="rating-sub">${modeBadge}${laserBadge}Забегов: ${l.total_runs} · Комбо ×${l.best_combo}</span>
             </div>
             <span class="rating-score">${l.best_score}</span>

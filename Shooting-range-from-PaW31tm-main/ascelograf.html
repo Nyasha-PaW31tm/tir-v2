@@ -1,0 +1,345 @@
+<!DOCTYPE html>
+<!--данный файл пока что не имеет отношения к игре-->
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>HOW A HEART STOPS</title>
+    <style>
+        body {
+            background-color: #111; color: white; font-family: 'Arial', sans-serif;
+            display: flex; justify-content: center; align-items: center;
+            min-height: 100vh; margin: 0; user-select: none;
+        }
+        #container {
+            width: 400px; height: 850px; background: linear-gradient(180deg, #3a1016 0%, #1a0508 100%);
+            border-radius: 15px; padding: 15px; box-sizing: border-box;
+            box-shadow: 0 0 30px rgba(0,0,0,0.8); display: flex; flex-direction: column;
+            border: 2px solid #551a22;
+        }
+        .header {
+            text-align: center; background: #000; padding: 10px;
+            border-radius: 8px; border: 2px solid #333; margin-bottom: 10px;
+        }
+        .header h1 { margin: 0; font-size: 20px; color: #fff; letter-spacing: 1px; }
+        
+        .info-panel {
+            background: #1a1a1a; border: 1px solid #4caf50; border-radius: 5px;
+            padding: 10px; margin-bottom: 10px; text-align: center;
+            box-shadow: 0 0 10px rgba(76, 175, 80, 0.2);
+        }
+        .state-name { color: #4caf50; font-weight: bold; font-size: 14px; text-transform: uppercase; margin-bottom: 5px; }
+        .state-desc { color: #ccc; font-size: 12px; font-style: italic; }
+
+        #canvas-container {
+            position: relative; background: #000; border-radius: 8px;
+            border: 1px solid #222; overflow: hidden; height: 300px;
+            margin-bottom: 10px; box-shadow: inset 0 0 20px rgba(0,255,0,0.1);
+        }
+        canvas { display: block; width: 100%; height: 100%; }
+        
+        .math-box {
+            background: #eee; color: #111; padding: 10px; border-radius: 5px;
+            font-family: 'Courier New', Courier, monospace; font-size: 11px;
+            text-align: center; margin-bottom: 10px; min-height: 35px;
+            display: flex; align-items: center; justify-content: center; word-break: break-all;
+        }
+        
+        #controls {
+            display: grid; grid-template-columns: repeat(3, 1fr);
+            gap: 5px; margin-bottom: 10px;
+        }
+        .btn {
+            padding: 8px 0; background: #111; color: #555; border: 1px solid #333;
+            border-radius: 4px; cursor: pointer; font-weight: bold; font-size: 10px; transition: all 0.2s;
+        }
+        .btn.active { background: #4caf50; color: #000; border-color: #4caf50; box-shadow: 0 0 10px #4caf50; }
+        
+        #play-btn {
+            width: 100%; padding: 15px; font-size: 18px; background: #d32f2f;
+            color: white; border: none; border-radius: 8px; cursor: pointer;
+            font-weight: bold; text-transform: uppercase; box-shadow: 0 4px 6px rgba(0,0,0,0.5);
+            transition: 0.2s;
+        }
+        #play-btn:hover { background: #f44336; }
+        #play-btn:disabled { background: #555; cursor: not-allowed; }
+    </style>
+</head>
+<body>
+
+<div id="container">
+    <div class="header"><h1>HOW A HEART STOPS 📈</h1></div>
+    
+    <div class="info-panel">
+        <div id="state-name" class="state-name">[ НАЖМИ СТАРТ ]</div>
+        <div id="state-desc" class="state-desc">Ожидание запуска...</div>
+    </div>
+
+    <div id="canvas-container"><canvas id="ecgCanvas"></canvas></div>
+    <div id="math-box" class="math-box">Формула...</div>
+
+    <div id="controls">
+        <button class="btn" id="btn-0">BEAT</button>
+        <button class="btn" id="btn-1">CURRENT</button>
+        <button class="btn" id="btn-2">FASTER</button>
+        <button class="btn" id="btn-3">STUMBLE</button>
+        <button class="btn" id="btn-4">V-TACH</button>
+        <button class="btn" id="btn-5">V-FIB</button>
+        <button class="btn" id="btn-6">NO PULSE</button>
+        <button class="btn" id="btn-7">CPR</button>
+        <button class="btn" id="btn-8">SHOCK</button>
+    </div>
+
+    <button id="play-btn">▶ ЗАПУСТИТЬ</button>
+</div>
+
+<script>
+    const canvas = document.getElementById('ecgCanvas');
+    const ctx = canvas.getContext('2d');
+    const stateNameEl = document.getElementById('state-name');
+    const stateDescEl = document.getElementById('state-desc');
+    const mathBox = document.getElementById('math-box');
+    const playBtn = document.getElementById('play-btn');
+    const btns = document.querySelectorAll('.btn');
+
+    const resizeCanvas = () => {
+        canvas.width = canvas.parentElement.clientWidth;
+        canvas.height = canvas.parentElement.clientHeight;
+    };
+    window.addEventListener('resize', resizeCanvas);
+    resizeCanvas();
+
+    const sampleRate = 44100;
+    const totalDuration = 63; // 9 состояний по 7 сек
+    const statesCount = 9;
+    const durationPerState = totalDuration / statesCount;
+
+    let audioCtx = null;
+    let isPlaying = false;
+    let startTime = 0;
+    let animationFrameId = null;
+    let audioSource = null;
+
+    const states = [
+        { name: "BEAT (75 BPM)", desc: "Сердце бьется в нормальном ритме.", formula: "y = 24 + 24·Σ a_i·e^(-((φ-μ_i)/w_i)²)" },
+        { name: "CURRENT", desc: "Сердце работает на электричестве.", formula: "V(t): y = 36·e^(-(Δt/1.1)⁴) - 12" },
+        { name: "FASTER (150 BPM)", desc: "Ритм ускоряется вдвое.", formula: "HRmax ≈ 220 - age; φ = mod(0.2 + Δt, 1)" },
+        { name: "STUMBLE", desc: "Ритм сбивается. Аритмия.", formula: "Δt ≠ const; y = 24 + 24·ECG(...)" },
+        { name: "V-TACH", desc: "Желудочковая тахикардия.", formula: "y = 24 + 16·sin(2π·mod(x,4)/0.75)" },
+        { name: "V-FIB", desc: "Фибрилляция желудочков (хаос).", formula: "y = 24 + 7sin(7.1x) + 5sin(11.3x+1) + 4sin(17.9x+2) + 3sin(29.3x)" },
+        { name: "NO PULSE", desc: "Пульса нет. Клиническая смерть.", formula: "HR × SV = 0" },
+        { name: "CPR", desc: "Непрямой массаж сердца.", formula: "y = 30·e^(-6·Δt) - 6; Δt на 3-3-2" },
+        { name: "SHOCK", desc: "Разряд дефибриллятора. Реанимация.", formula: "ECG: y = 24 + 24·Σ..." }
+    ];
+
+    function getY(t, stateIndex) {
+        if (stateIndex === 0) { // Normal 75 BPM
+            const phi = (t * 1.25) % 1;
+            let ecg = 0;
+            const waves = [[1.2, -0.2, 0.1], [-5, -0.05, 0.01], [30, 0, 0.01], [-7.5, 0.05, 0.01], [0.75, 0.25, 0.1]];
+            waves.forEach(([a, mu, w]) => { ecg += a * Math.exp(-Math.pow((phi - mu) / w, 2)); });
+            return 24 + 24 * ecg;
+        } 
+        else if (stateIndex === 1) { // Current (Инвертированная волна по фото 2)
+            const dt = t % 0.8; // Длина цикла
+            // Формула с фото 2: y = 36 * exp(-(dt/1.1)^4) - 12
+            // Используем 0.4 вместо 1.1 для более острого провала
+            return 36 * Math.exp(-Math.pow(dt / 0.4, 4)) - 12;
+        }
+        else if (stateIndex === 2) { // Faster 150 BPM
+            const phi = (t * 2.5) % 1;
+            let ecg = 0;
+            const waves = [[1.2, -0.2, 0.1], [-5, -0.05, 0.01], [30, 0, 0.01], [-7.5, 0.05, 0.01], [0.75, 0.25, 0.1]];
+            waves.forEach(([a, mu, w]) => { ecg += a * Math.exp(-Math.pow((phi - mu) / w, 2)); });
+            return 24 + 24 * ecg;
+        }
+        else if (stateIndex === 3) { // Stumble
+            const jitter = Math.sin(t * 15) * 0.2; 
+            const phi = (t * 1.5 + jitter) % 1;
+            let ecg = 0;
+            const waves = [[1.2, -0.2, 0.1], [-5, -0.05, 0.01], [30, 0, 0.01], [-7.5, 0.05, 0.01], [0.75, 0.25, 0.1]];
+            waves.forEach(([a, mu, w]) => { ecg += a * Math.exp(-Math.pow((phi - mu) / w, 2)); });
+            return 24 + 24 * ecg;
+        }
+        else if (stateIndex === 4) { // V-TACH
+            const x = t * 4.0; 
+            return 24 + 16 * Math.sin(2 * Math.PI * (x % 4) / 0.75);
+        }
+        else if (stateIndex === 5 || stateIndex === 6) { // V-FIB и NO PULSE (Хаос по фото 6 и 7)
+            const x = t * 5.0; 
+            return 24 + 7 * Math.sin(7.1 * x) + 5 * Math.sin(11.3 * x + 1) + 4 * Math.sin(17.9 * x + 2) + 3 * Math.sin(29.3 * x);
+        }
+        else if (stateIndex === 7) { // CPR (Формула с фото 8)
+            const dt = (t * 1.83) % 1; 
+            return 30 * Math.exp(-6 * dt) - 6; 
+        }
+        else if (stateIndex === 8) { // SHOCK
+            if (t < 0.2) return 50 + Math.random() * 30;
+            const phi = (t * 1.25) % 1;
+            let ecg = 0;
+            const waves = [[1.2, -0.2, 0.1], [-5, -0.05, 0.01], [30, 0, 0.01], [-7.5, 0.05, 0.01], [0.75, 0.25, 0.1]];
+            waves.forEach(([a, mu, w]) => { ecg += a * Math.exp(-Math.pow((phi - mu) / w, 2)); });
+            return 24 + 24 * ecg;
+        }
+        return 24;
+    }
+
+    // ГЕНЕРАЦИЯ ЗВУКА С ИНДИВИДУАЛЬНЫМ ПОДХОДОМ
+    function createAudioBuffer() {
+        const buffer = audioCtx.createBuffer(1, sampleRate * totalDuration, sampleRate);
+        const data = buffer.getChannelData(0);
+        
+        let offset = 0;
+        for (let s = 0; s < statesCount; s++) {
+            const samples = Math.floor(sampleRate * durationPerState);
+            for (let i = 0; i < samples; i++) {
+                const t = i / sampleRate;
+                let yVal = getY(t, s);
+                
+                // Вычисляем отклонение от базовой линии (24).
+                // Берем Math.abs, чтобы звук был и при провалах вниз (как в Current и CPR)
+                let deviation = Math.abs(yVal - 24);
+                let envelope = Math.tanh(deviation / 15); // Сглаживаем огибающую
+
+                let finalSound = 0;
+
+                if (s === 6) {
+                    // NO PULSE: Непрерывный писк (нет пульса, только шум)
+                    // Используем 800 Гц и постоянную громкость
+                    finalSound = Math.sin(2 * Math.PI * 800 * t) * 0.15;
+                } 
+                else if (s === 7) {
+                    // CPR: Низкочастотный бас/стук
+                    // Используем 60 Гц (глухой удар) и огибающую от графика
+                    finalSound = Math.sin(2 * Math.PI * 60 * t) * envelope;
+                } 
+                else {
+                    // Остальные состояния: Высокочастотный писк монитора
+                    // 1200 Гц, громкость зависит от высоты пика на графике
+                    finalSound = Math.sin(2 * Math.PI * 1200 * t) * envelope;
+                }
+
+                // Для SHOCK добавляем эффект электрического треска
+                if (s === 8 && t < 0.2) {
+                    finalSound += (Math.random() * 2 - 1) * 0.5; 
+                }
+
+                data[offset++] = finalSound * 0.9; // Общая громкость
+            }
+        }
+        return buffer;
+    }
+
+    function drawGraph(currentState, timeInState) {
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+        // Сетка
+        ctx.strokeStyle = '#003300'; ctx.lineWidth = 1;
+        const gridSize = 20;
+        for (let x = 0; x < canvas.width; x += gridSize) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, canvas.height); ctx.stroke(); }
+        for (let y = 0; y < canvas.height; y += gridSize) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(canvas.width, y); ctx.stroke(); }
+
+        // Цвет (Красный для хаоса, Зеленый для остальных)
+        const isChaos = (currentState === 5 || currentState === 6);
+        ctx.strokeStyle = isChaos ? '#ff3333' : '#00ff00'; 
+        ctx.lineWidth = 3;
+        ctx.shadowBlur = 10;
+        ctx.shadowColor = isChaos ? '#ff3333' : '#00ff00'; 
+        ctx.beginPath();
+
+        // Окно времени (показываем 1.5 секунды)
+        const timeWindow = 1.5; 
+        const startT = Math.max(0, timeInState - timeWindow);
+        const endT = timeInState;
+
+        const width = canvas.width;
+        const height = canvas.height;
+        const centerY = height / 2;
+
+        for (let x = 0; x < width; x++) {
+            const t = startT + (x / width) * timeWindow;
+            if (t > endT) break;
+
+            const yVal = getY(t, currentState);
+            
+            // Масштабируем Y на экран
+            const screenY = centerY - (yVal - 24) * 2.5; 
+
+            if (x === 0) ctx.moveTo(x, screenY);
+            else ctx.lineTo(x, screenY);
+        }
+        ctx.stroke();
+        ctx.shadowBlur = 0; 
+
+        // Текст BPM
+        ctx.fillStyle = isChaos ? '#ff3333' : '#00ff00';
+        ctx.font = 'bold 20px monospace';
+        let bpmText = currentState === 0 ? '75 BPM' : 
+                      currentState === 1 ? 'CURRENT' :
+                      currentState === 2 ? '150 BPM' : 
+                      currentState === 4 ? '210 BPM' :
+                      currentState === 7 ? 'CPR' : 
+                      isChaos ? 'V-FIB' : 'NO PULSE';
+        ctx.fillText(bpmText, 15, 30);
+    }
+
+    function animate() {
+        if (!isPlaying) return;
+        const elapsed = audioCtx.currentTime - startTime;
+        if (elapsed >= totalDuration) { stopPlayback(); return; }
+
+        const stateIndex = Math.floor(elapsed / durationPerState);
+        const timeInState = elapsed % durationPerState;
+
+        updateUI(stateIndex);
+        drawGraph(stateIndex, timeInState);
+
+        animationFrameId = requestAnimationFrame(animate);
+    }
+
+    function updateUI(stateIndex) {
+        if (stateIndex >= states.length) return;
+        stateNameEl.textContent = states[stateIndex].name;
+        stateDescEl.textContent = states[stateIndex].desc;
+        mathBox.textContent = states[stateIndex].formula;
+        btns.forEach((btn, i) => { if (i === stateIndex) btn.classList.add('active'); else btn.classList.remove('active'); });
+    }
+
+    function startPlayback() {
+        if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        if (audioCtx.state === 'suspended') audioCtx.resume();
+
+        playBtn.disabled = true;
+        playBtn.textContent = '▶ ИГРАЕТ...';
+        isPlaying = true;
+
+        const buffer = createAudioBuffer();
+        audioSource = audioCtx.createBufferSource();
+        audioSource.buffer = buffer;
+        audioSource.connect(audioCtx.destination);
+
+        startTime = audioCtx.currentTime;
+        audioSource.start();
+        animate();
+    }
+
+    function stopPlayback() {
+        isPlaying = false;
+        playBtn.disabled = false;
+        playBtn.textContent = '▶ ЗАПУСТИТЬ';
+        stateNameEl.textContent = '[ НАЖМИ СТАРТ ]';
+        stateDescEl.textContent = 'Ожидание запуска...';
+        mathBox.textContent = 'Формула...';
+        btns.forEach(b => b.classList.remove('active'));
+        cancelAnimationFrame(animationFrameId);
+        if (audioSource) audioSource.stop();
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+    }
+
+    playBtn.addEventListener('click', startPlayback);
+    btns.forEach((btn, i) => { btn.addEventListener('click', () => { if (!isPlaying) { updateUI(i); drawGraph(i, 2.0); } }); });
+
+    drawGraph(0, 0);
+</script>
+</body>
+</html>
