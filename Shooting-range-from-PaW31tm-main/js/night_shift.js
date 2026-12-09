@@ -84,7 +84,7 @@ const NightShift = (() => {
   let prevBg = 'dark', prevInfinite = false;
   let menuObs = null;
   let els = {};                 // HUD-элементы
-  let crouchBtn = null, boomAudio = null, previewBtn = null, previewOn = false;
+  let crouchBtn = null, boomAudio = null;
 
   const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
   const rnd = (a, b) => a + Math.random() * (b - a);
@@ -129,27 +129,6 @@ const NightShift = (() => {
     els.clock = els.time.querySelector('.nh-time');
 
     els.trench = mk('nsTrench');
-
-    /* Мгновенный просмотр фона: временно снимает затемнение, не ускоряя смену. */
-    previewOn = false;
-    previewBtn = document.createElement('button');
-    previewBtn.id = 'nsPreviewBg';
-    previewBtn.type = 'button';
-    previewBtn.textContent = 'ПОКАЗАТЬ ФОН';
-    previewBtn.title = 'Временно включить полную яркость для проверки фона';
-    previewBtn.style.cssText =
-      'position:absolute;top:12px;right:10px;z-index:22;padding:7px 10px;' +
-      'border:1px solid rgba(255,255,255,.28);border-radius:9px;' +
-      'background:rgba(25,34,48,.92);color:#fff;font:800 10px/1.2 Arial,sans-serif;' +
-      'letter-spacing:.3px;touch-action:manipulation;cursor:pointer;';
-    previewBtn.addEventListener('click', () => {
-      previewOn = !previewOn;
-      NightMode.setRun(previewOn ? 100 : CFG.RUN_BRIGHT);
-      previewBtn.textContent = previewOn ? 'ВЕРНУТЬ НОЧЬ' : 'ПОКАЗАТЬ ФОН';
-      previewBtn.style.background = previewOn ? 'rgba(95,105,75,.96)' : 'rgba(25,34,48,.92)';
-    });
-    range.appendChild(previewBtn);
-
     els.hp     = mk('nsHp', '<span>❤</span><div class="ns-hpbar"><i></i></div><b>100</b>');
     els.hpFill = els.hp.querySelector('.ns-hpbar i');
     els.hpNum  = els.hp.querySelector('b');
@@ -184,9 +163,6 @@ const NightShift = (() => {
     els = {};
     if (crouchBtn && crouchBtn.parentNode) crouchBtn.parentNode.removeChild(crouchBtn);
     crouchBtn = null;
-    if (previewBtn && previewBtn.parentNode) previewBtn.parentNode.removeChild(previewBtn);
-    previewBtn = null;
-    previewOn = false;
     const range = rangeEl();
     if (range) range.classList.remove('ns-on', 'ns-crouch', 'ns-paused', 'ns-grenwarn', 'ns-shake');
   }

@@ -272,49 +272,6 @@ function filterEventItems(skins){
     console.warn('[shop] нет превью для оружия, id =', skin.id);
     return 'default';
   }
-  
-  function openAsinokoPreview() {
-  let modal = document.getElementById('shopBgPreview');
-
-  if (!modal) {
-    modal = document.createElement('div');
-    modal.id = 'shopBgPreview';
-    modal.className = 'shop-bg-preview';
-    modal.innerHTML = `
-      <div class="shop-bg-preview-box">
-        <button type="button"
-                class="shop-bg-preview-close"
-                aria-label="Закрыть">×</button>
-
-        <div class="shop-bg-preview-scene"></div>
-
-        <div class="shop-bg-preview-title">Асиноко</div>
-        <div class="shop-bg-preview-hint">
-          Предпросмотр игрового фона
-        </div>
-      </div>
-    `;
-
-    document.body.appendChild(modal);
-
-    modal.addEventListener('click', e => {
-      if (
-        e.target === modal ||
-        e.target.closest('.shop-bg-preview-close')
-      ) {
-        modal.classList.remove('open');
-      }
-    });
-
-    document.addEventListener('keydown', e => {
-      if (e.key === 'Escape') {
-        modal.classList.remove('open');
-      }
-    });
-  }
-
-  modal.classList.add('open');
-}
 
   function getPreviewHTML(skin){
   const cat = skin.category || 'weapon';
@@ -325,24 +282,44 @@ function filterEventItems(skins){
 
   const prefix = { target: 'target', ultimate: 'ult', background: 'background' }[cat];
   const known  = PREVIEW_KNOWN[cat] || [];
-  if (prefix && known.includes(skin.id)) {
-  if (skin.id === 'bg_asinoko') {
-    return `
-      <div class="shop-preview background-bg_asinoko"
-           data-shop-preview="asinoko"
-           role="button"
-           tabindex="0"
-           aria-label="Предпросмотр фона Асиноко">
+  if (prefix && known.includes(skin.id)){
+    if (skin.id === 'bg_asinoko'){
+      return `<div class="shop-preview background-bg_asinoko">
+        <button type="button" class="shop-preview-expand" data-preview-bg="asinoko" aria-label="Открыть предпросмотр Асиноко">↗</button>
       </div>`;
+    }
+    return `<div class="shop-preview ${prefix}-${skin.id}"></div>`;
   }
-  
-  return `<div class="shop-preview ${prefix}-${skin.id}"></div>`;
-}
   if (skin.id.startsWith('bg_') && known.includes(skin.id)){
     return `<div class="shop-preview background-${skin.id}"></div>`;
   }
   return `<div class="shop-preview placeholder"><span>${CAT_ICON[cat] || '🎁'}</span></div>`;
 }
+
+  /* Полноэкранный предпросмотр игрового фона */
+  function openAsinokoPreview(){
+    let modal = document.getElementById('shopBgPreview');
+    if (!modal){
+      modal = document.createElement('div');
+      modal.id = 'shopBgPreview';
+      modal.className = 'shop-bg-preview';
+      modal.innerHTML = `
+        <div class="shop-bg-preview-box" role="dialog" aria-modal="true" aria-label="Предпросмотр фона Асиноко">
+          <button type="button" class="shop-bg-preview-close" aria-label="Закрыть">×</button>
+          <div class="shop-bg-preview-scene"></div>
+          <div class="shop-bg-preview-title">🏞️ Асиноко</div>
+          <div class="shop-bg-preview-hint">Предпросмотр фона игрового поля</div>
+        </div>`;
+      document.body.appendChild(modal);
+      modal.addEventListener('click', e => {
+        if (e.target === modal || e.target.closest('.shop-bg-preview-close')) modal.classList.remove('open');
+      });
+      modal.addEventListener('keydown', e => {
+        if (e.key === 'Escape') modal.classList.remove('open');
+      });
+    }
+    modal.classList.add('open');
+  }
 
   /* Цена */
   function getPriceHTML(skin){
@@ -618,6 +595,15 @@ function getUltButtonHTML(skin){
     }
     list.innerHTML = html;
 
+    /* Кнопка увеличенного предпросмотра — отдельна от экипировки */
+    list.querySelectorAll('[data-preview-bg="asinoko"]').forEach(btn => {
+      btn.addEventListener('click', e => {
+        e.preventDefault();
+        e.stopPropagation();
+        openAsinokoPreview();
+      });
+    });
+
     /* Кнопки покупки/экипировки */
     list.querySelectorAll('.shop-buy').forEach(btn => {
       btn.onclick = () => handleAction(btn);
@@ -664,17 +650,6 @@ function getUltButtonHTML(skin){
     renderList();
     return;
   }
-  
-  /* Предпросмотр фона Асиноко */
-list.querySelectorAll('[data-shop-preview]').forEach(el => {
-  el.onclick = () => openAsinokoPreview();
-  el.onkeydown = e => {
-    if (e.key === 'Enter' || e.key === ' ') {
-      e.preventDefault();
-      openAsinokoPreview();
-    }
-  };
-});
   
   if (action === 'claim-record') {
     const record = Storage.getPersonalBest();
