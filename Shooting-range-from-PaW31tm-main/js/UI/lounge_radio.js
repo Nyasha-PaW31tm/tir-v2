@@ -13,7 +13,7 @@ const LoungeRadio = (() => {
 
   /* ★ ВСТАВЬ СЮДА ПРЯМУЮ ССЫЛКУ НА ПОТОК (https, mp3/aac).
      Пока пусто — станция «Улитка» просто не показывается. */
-  const ULITKA_URL = 'http://air.radioulitka.ru:8000/ulitka_192';
+  
   const ZaycevRU_URL = 'https://abs.zaycev.fm/rus256k';
 
   const mf    = m => 440 * Math.pow(2, (m - 69) / 12);
@@ -24,7 +24,6 @@ const LoungeRadio = (() => {
   const STATIONS = [
     /* РЕАЛЬНЫЕ СТАНЦИИ */
     
-    { id:'ulitka', short:'УЛИТКА', title:'Радио Ulitka',               kind:'stream', url:ULITKA_URL },
     
     { id:'zaycevRU', short:'Зайцы', title:'Радио ZaycevRus',               kind:'stream', url:ZaycevRU_URL },
     

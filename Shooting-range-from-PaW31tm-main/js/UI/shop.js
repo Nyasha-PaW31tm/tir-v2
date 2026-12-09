@@ -248,7 +248,7 @@ function filterEventItems(skins){
   const PREVIEW_KNOWN = {
     weapon:     ['default', 'neon', 'star', 'china', 'akc74m', 'shotgun', 'halloween', 'frost', 'toxic', 'crossbow', 'paintball', 'slingshot'],
     target:     ['tg_classic', 'tg_neon', 'tg_halloween', 'tg_radar', 'tg_drone'],
-    background: ['bg_star', 'bg_sunset', 'bg_aurora', 'bg_nightcity', 'bg_halloween', 'bg_china', 'bg_ocean', 'bg_night'],
+    background: ['bg_star', 'bg_sunset', 'bg_aurora', 'bg_nightcity', 'bg_halloween', 'bg_china', 'bg_ocean', 'bg_night', 'bg_asinoko'],
     ultimate:   ['ult_classic', 'ult_laser', 'ult_MLRS']
   };
   const PREVIEW_ALIASES = [
@@ -272,6 +272,49 @@ function filterEventItems(skins){
     console.warn('[shop] нет превью для оружия, id =', skin.id);
     return 'default';
   }
+  
+  function openAsinokoPreview() {
+  let modal = document.getElementById('shopBgPreview');
+
+  if (!modal) {
+    modal = document.createElement('div');
+    modal.id = 'shopBgPreview';
+    modal.className = 'shop-bg-preview';
+    modal.innerHTML = `
+      <div class="shop-bg-preview-box">
+        <button type="button"
+                class="shop-bg-preview-close"
+                aria-label="Закрыть">×</button>
+
+        <div class="shop-bg-preview-scene"></div>
+
+        <div class="shop-bg-preview-title">Асиноко</div>
+        <div class="shop-bg-preview-hint">
+          Предпросмотр игрового фона
+        </div>
+      </div>
+    `;
+
+    document.body.appendChild(modal);
+
+    modal.addEventListener('click', e => {
+      if (
+        e.target === modal ||
+        e.target.closest('.shop-bg-preview-close')
+      ) {
+        modal.classList.remove('open');
+      }
+    });
+
+    document.addEventListener('keydown', e => {
+      if (e.key === 'Escape') {
+        modal.classList.remove('open');
+      }
+    });
+  }
+
+  modal.classList.add('open');
+}
 
   function getPreviewHTML(skin){
   const cat = skin.category || 'weapon';
@@ -282,9 +325,19 @@ function filterEventItems(skins){
 
   const prefix = { target: 'target', ultimate: 'ult', background: 'background' }[cat];
   const known  = PREVIEW_KNOWN[cat] || [];
-  if (prefix && known.includes(skin.id)){
-    return `<div class="shop-preview ${prefix}-${skin.id}"></div>`;
+  if (prefix && known.includes(skin.id)) {
+  if (skin.id === 'bg_asinoko') {
+    return `
+      <div class="shop-preview background-bg_asinoko"
+           data-shop-preview="asinoko"
+           role="button"
+           tabindex="0"
+           aria-label="Предпросмотр фона Асиноко">
+      </div>`;
   }
+  
+  return `<div class="shop-preview ${prefix}-${skin.id}"></div>`;
+}
   if (skin.id.startsWith('bg_') && known.includes(skin.id)){
     return `<div class="shop-preview background-${skin.id}"></div>`;
   }
@@ -611,6 +664,17 @@ function getUltButtonHTML(skin){
     renderList();
     return;
   }
+  
+  /* Предпросмотр фона Асиноко */
+list.querySelectorAll('[data-shop-preview]').forEach(el => {
+  el.onclick = () => openAsinokoPreview();
+  el.onkeydown = e => {
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      openAsinokoPreview();
+    }
+  };
+});
   
   if (action === 'claim-record') {
     const record = Storage.getPersonalBest();
