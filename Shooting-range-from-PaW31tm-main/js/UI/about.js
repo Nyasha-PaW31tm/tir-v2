@@ -5,7 +5,7 @@
 
 const About = (() => {
 
-  const VERSION = 'BETA 0.12.0';
+  const VERSION = 'v0.12.0';
 
   const CONTENT = `
     <h3>🎉 КРУПНОЕ ОБНОВЛЕНИЕ</h3>
@@ -121,7 +121,7 @@ const About = (() => {
         <span class="version-tag">${VERSION}</span>
       </div>
       <h1>О игре</h1>
-      <p class="beta">Тир / Стрельбище</p>
+      <p class="beta">Deadeye</p>
       <p style="text-align:center">
         Браузерная игра для Telegram — на чистом HTML / CSS / JavaScript
       </p>
