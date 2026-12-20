@@ -1,0 +1,608 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<title>АЗ-5: Терминал</title>
+<style>
+  /* ═══════════════ СТИЛИ ═══════════════ */
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    background: #050505; color: #fff; font-family: 'Courier New', monospace;
+    height: 100dvh; overflow: hidden; display: flex; flex-direction: column;
+    align-items: center; justify-content: center; padding: 5px; user-select: none; touch-action: manipulation;
+  }
+  
+  body.panic { animation: bgShake 0.15s infinite; }
+  @keyframes bgShake { 0% { transform: translate(2px, 2px); } 50% { transform: translate(-2px, -2px); } 100% { transform: translate(2px, -2px); } }
+  
+  .error-flash { animation: errShake 0.3s; border-color: #ff3a3a !important; }
+  @keyframes errShake { 0% { transform: translate(0, 0); } 25% { transform: translate(-5px, 0); } 50% { transform: translate(5px, 0); } 75% { transform: translate(-5px, 0); } 100% { transform: translate(0, 0); } }
+
+  /* КРАСНЫЙ МАЯК */
+  #alarmLight {
+    position: absolute; inset: 0; pointer-events: none; z-index: 1;
+    background: radial-gradient(circle, rgba(255,0,0,0.6) 0%, rgba(255,0,0,0) 70%);
+    opacity: 0; transition: opacity 0.3s;
+  }
+  #alarmLight.active {
+    opacity: 1;
+    animation: alarmPulse 0.8s infinite alternate;
+  }
+  @keyframes alarmPulse { from { opacity: 0.3; } to { opacity: 0.9; } }
+
+  /* СТАРТОВЫЙ ЭКРАН */
+  #introScreen {
+    position: absolute; inset: 0; background: #000; display: flex;
+    flex-direction: column; align-items: center; justify-content: center;
+    z-index: 100; text-align: center; padding: 20px;
+  }
+  #introScreen.hidden { display: none; }
+  .intro-top { color: #ff3a3a; font-size: 16px; letter-spacing: 3px; margin-bottom: 20px; }
+  .intro-center { color: #4ade80; font-size: 52px; font-weight: bold; letter-spacing: 8px; text-shadow: 0 0 20px #4ade80; }
+  .intro-bottom { color: #ff3a3a; font-size: 16px; letter-spacing: 3px; margin-top: 20px; }
+  #startBtn {
+    margin-top: 40px; padding: 15px 40px; background: transparent; color: #fff;
+    border: 2px solid #ff3a3a; font-size: 16px; font-weight: bold; letter-spacing: 2px; cursor: pointer;
+  }
+  #startBtn:active { background: #ff3a3a; color: #000; }
+
+  /* КОРПУС ТЕРМИНАЛА */
+  #gameScreen { display: none; width: 100%; max-width: 450px; height: 100%; flex-direction: column; justify-content: center; position: relative; z-index: 2; }
+  #gameScreen.active { display: flex; }
+
+  #terminalBody {
+    width: 100%; background: #151515; border: 3px solid #2a2a2a; border-radius: 8px;
+    padding: 8px; box-shadow: inset 0 0 20px rgba(0,0,0,0.8);
+    display: flex; flex-direction: column; gap: 6px; height: 96dvh; max-height: 800px;
+    transition: border-color 0.3s;
+  }
+
+  #relayTarget {
+    font-size: 12px; color: #ffb84d; text-align: center; font-weight: bold;
+    padding: 4px; background: #111; border: 1px solid #333; border-radius: 4px;
+    letter-spacing: 1px; white-space: nowrap; overflow: hidden;
+  }
+
+  /* ЭКРАН (CRT) */
+  #screenContainer {
+    width: 100%; flex: 0 0 26%; background: #050a05; border: 3px solid #222;
+    border-radius: 5px; position: relative; display: flex; flex-direction: column; 
+    align-items: center; justify-content: center; padding: 5px;
+    box-shadow: inset 0 0 40px rgba(0,0,0,1); overflow: hidden;
+  }
+  #screenContainer::after {
+    content: ""; position: absolute; inset: 0; pointer-events: none;
+    background: linear-gradient(rgba(18, 16, 16, 0) 50%, rgba(0, 0, 0, 0.25) 50%);
+    background-size: 100% 2px;
+  }
+
+  #screenTimer {
+    font-size: clamp(32px, 8vw, 48px); font-weight: bold; color: #ffb84d; 
+    text-shadow: 0 0 15px #ffb84d; font-variant-numeric: tabular-nums;
+    letter-spacing: 2px; z-index: 2;
+  }
+  #screenTimer.red { color: #ff3a3a; text-shadow: 0 0 15px #ff3a3a; animation: pulse 0.5s infinite; }
+  #screenTimer.safe { color: #4ade80; text-shadow: 0 0 15px #4ade80; }
+
+  #screenMessage {
+    font-size: clamp(12px, 3.5vw, 16px); color: #6bb8ff; 
+    text-align: center; z-index: 2; margin-top: 5px; min-height: 20px;
+    letter-spacing: 1px; line-height: 1.2;
+  }
+  #screenMessage.error { color: #ff3a3a; font-weight: bold; text-shadow: 0 0 10px #ff3a3a;}
+  #screenMessage.success { color: #4ade80; font-weight: bold; text-shadow: 0 0 10px #4ade80;}
+  #screenMessage.locked { color: #ff3a3a; font-weight: bold; margin-top: 10px; }
+
+  /* ТУМБЛЕРЫ */
+  #switchesPanel {
+    display: flex; justify-content: space-around; align-items: center; padding: 5px;
+    background: #111; border: 1px solid #333; border-radius: 4px; flex: 0 0 auto;
+    transition: opacity 0.3s;
+  }
+  .switch-wrap { display: flex; flex-direction: column; align-items: center; gap: 3px; cursor: pointer; }
+  .switch-label { font-size: 12px; color: #888; font-weight: bold; }
+  .switch {
+    width: 24px; height: 36px; background: #222; border: 1px solid #444; border-radius: 4px;
+    position: relative; box-shadow: inset 0 2px 5px #000;
+  }
+  .switch::before {
+    content: ""; position: absolute; left: 2px; right: 2px; height: 15px; background: #444;
+    border-radius: 2px; transition: 0.1s; top: 17px;
+  }
+  .switch.on::before { top: 2px; background: #ccc; box-shadow: 0 2px 5px #000; }
+  .switch-led { width: 6px; height: 6px; border-radius: 50%; background: #300; }
+  .switch.on ~ .switch-led { background: #0f0; box-shadow: 0 0 6px #0f0; }
+
+  /* БЛОК УПРАВЛЕНИЯ */
+  #controlArea { display: flex; gap: 6px; flex: 1; min-height: 0; transition: opacity 0.3s; }
+  #mainKeys {
+    flex: 1; display: grid; grid-template-columns: repeat(4, 1fr); grid-template-rows: repeat(3, 1fr); gap: 4px;
+    background: #111; padding: 6px; border-radius: 4px; border: 1px solid #333;
+  }
+  .btn-key {
+    background: #222; border: 1px solid #444; border-radius: 3px;
+    color: #666; font-size: clamp(10px, 3vw, 14px); font-family: monospace; font-weight: bold;
+    display: flex; align-items: center; justify-content: center;
+    box-shadow: inset 0 1px 0 #444, 0 2px 0 #000;
+  }
+  .btn-key:active { transform: translateY(2px); box-shadow: none; }
+  .btn-key.active { background: #fff; color: #000; }
+  
+  #rightPanel { 
+    width: 60px; display: flex; flex-direction: column; gap: 10px; align-items: center; justify-content: center;
+    background: #111; padding: 10px 5px; border-radius: 4px; border: 1px solid #333;
+  }
+  #redBtn {
+    width: clamp(40px, 12vw, 50px); height: clamp(40px, 12vw, 50px); border-radius: 50%;
+    background: radial-gradient(circle at 30% 30%, #444, #111);
+    border: 2px solid #333; box-shadow: 0 4px 6px #000;
+    cursor: pointer; transition: 0.2s;
+  }
+  #redBtn.active-abort {
+    background: radial-gradient(circle at 30% 30%, #ff4444, #800000);
+    border-color: #f00; box-shadow: 0 0 20px #f00; animation: pulse 0.5s infinite;
+  }
+  #cardSlot {
+    width: clamp(35px, 10vw, 45px); height: clamp(40px, 12vw, 50px); background: #1a1a1a; border: 2px solid #333;
+    border-radius: 4px; display: flex; align-items: center; justify-content: center;
+    cursor: pointer; position: relative;
+  }
+  .nfc-icon { width: 16px; height: 16px; border: 2px solid #0af; border-color: #0af transparent #0af transparent; border-radius: 50%; transform: rotate(45deg); }
+
+  body.locked #switchesPanel, body.locked #controlArea { opacity: 0.15; pointer-events: none; filter: grayscale(1); }
+  .labels { display: flex; flex-direction: column; font-size: 9px; color: #555; text-align: right; margin-top: 2px; }
+</style>
+</head>
+<body>
+
+<!-- ═══════════════ ЗВУКИ ═══════════════ -->
+<audio id="sndBackground" src="sounds/siren.mp3" loop preload="auto"></audio>
+<audio id="snd120" src="sounds/120secSiren.mp3" preload="auto"></audio>
+<audio id="snd30" src="sounds/Detonation30sec.mp3" preload="auto"></audio>
+<audio id="sndRebootSys" src="sounds/ReloadSys.mp3" preload="auto"></audio>
+<audio id="sndReboot50" src="sounds/ReloadDetonation50sec.mp3" preload="auto"></audio>
+<audio id="sndBoom" src="sounds/boom.mp3" preload="auto"></audio>
+<audio id="sndKeycard" src="sounds/KeycardUse2.mp3" preload="auto"></audio>
+<audio id="sndDefused" src="sounds/ReloadSys.mp3" preload="auto"></audio>
+
+<!-- ═══════════════ ИНТЕРФЕЙС ═══════════════ -->
+<div id="introScreen">
+  <div class="intro-top">АЛЬФА БОЕГОЛОВКА</div>
+  <div class="intro-center">ГОТОВА</div>
+  <div class="intro-bottom">К АКТИВАЦИИ</div>
+  <button id="startBtn" onclick="startGame()">ВОЙТИ В ТЕРМИНАЛ</button>
+</div>
+
+<div id="gameScreen">
+  <div id="alarmLight"></div>
+  <div id="terminalBody">
+    
+    <div id="relayTarget">WAITING FOR INPUT...</div>
+
+    <div id="screenContainer">
+      <div id="screenTimer" class="orange">02:00:00</div>
+      <div id="screenMessage"></div>
+    </div>
+
+    <div id="switchesPanel">
+      <div class="switch-wrap" onclick="toggleSwitch(0)">
+        <div class="switch-label">A</div><div class="switch" id="sw0"></div><div class="switch-led"></div>
+      </div>
+      <div class="switch-wrap" onclick="toggleSwitch(1)">
+        <div class="switch-label">B</div><div class="switch" id="sw1"></div><div class="switch-led"></div>
+      </div>
+      <div class="switch-wrap" onclick="toggleSwitch(2)">
+        <div class="switch-label">C</div><div class="switch" id="sw2"></div><div class="switch-led"></div>
+      </div>
+      <div class="switch-wrap" onclick="toggleSwitch(3)">
+        <div class="switch-label">D</div><div class="switch" id="sw3"></div><div class="switch-led"></div>
+      </div>
+    </div>
+
+    <div id="controlArea">
+      <div id="mainKeys"></div>
+      <div id="rightPanel">
+        <div id="redBtn" onclick="onRedBtn()"></div>
+        <div id="cardSlot" onclick="onCardSlot()">
+          <div class="nfc-icon"></div>
+        </div>
+      </div>
+    </div>
+    
+    <div class="labels">
+      <span>outside doors</span>
+      <span style="color:#ff3a3a">detonation in progress</span>
+      <span>blast doors</span>
+    </div>
+
+  </div>
+</div>
+
+<script>
+  'use strict';
+  
+  // ═══════════════ КОНСТАНТЫ И ПЕРЕМЕННЫЕ ═══════════════
+  const START_TIME = 120.0;
+  const LOCK_TIME = 30.0;
+  const REBOOT_DURATION = 8000; 
+
+  let timeLeft = START_TIME;
+  let timerRunning = false;
+  let lastTimestamp = performance.now();
+  let rebootInProgress = false;
+  let isPanelLocked = false;
+  let isGameOver = false;
+  
+  let switchStates = [false, false, false, false];
+  let targetSwitches = []; 
+  
+  let secretCode = [];
+  let inputBuffer = [];
+  let isRebootingDone = false;
+  let isAbortUnlocked = false;
+  
+  let played50s = false;
+  let played30s = false;
+
+  // ЭЛЕМЕНТЫ УПРАВЛЕНИЯ И АУДИО
+  let screenTimer, screenMessage, mainKeys, relayTarget, terminalBody, alarmLight;
+  let audioBg, audio120, audio30, audioRebootSys, audioReboot50, audioBoom, audioKeycard, audioDefused;
+  let allAudio = [];
+  let buttons = [];
+
+  // ═══════════════ ВСПОМОГАТЕЛЬНЫЕ ФУНКЦИИ АУДИО ═══════════════
+  function playSound(audioEl, volume = 1.0) {
+  if (!audioEl) return;
+  try {
+    audioEl.pause();
+    audioEl.currentTime = 0;
+    audioEl.volume = volume;
+    let p = audioEl.play();
+    if (p !== undefined) {
+      p.catch(e => {
+        // Игнорируем AbortError, так как это штатное прерывание фокуса браузером
+        if (e.name !== 'AbortError') {
+          console.warn('Ошибка воспроизведения:', e);
+        }
+      });
+    }
+  } catch (e) {
+    // Подавляем системные ошибки рассинхронизации
+  }
+}
+
+  function pauseAllAudio() {
+    allAudio.forEach(a => { 
+      if (a) {
+        a.pause();
+        a.currentTime = 0;
+      }
+    });
+  }
+
+  // Разблокировка аудиотреков при первом же клике пользователя
+  function unlockAudioTracks() {
+    allAudio.forEach(a => {
+      if (a) {
+        a.currentTime = 0;
+        let p = a.play();
+        if (p !== undefined) {
+          p.then(() => {
+            a.pause();
+            a.currentTime = 0;
+          }).catch(e => {
+            // Тихо гасим AbortError при разблокировке
+          });
+        }
+      }
+    });
+  }
+
+  // ═══════════════ ИНИЦИАЛИЗАЦИЯ СТРАНИЦЫ ═══════════════
+  document.addEventListener('DOMContentLoaded', () => {
+    screenTimer = document.getElementById('screenTimer');
+    screenMessage = document.getElementById('screenMessage');
+    mainKeys = document.getElementById('mainKeys');
+    relayTarget = document.getElementById('relayTarget');
+    terminalBody = document.getElementById('terminalBody');
+    alarmLight = document.getElementById('alarmLight');
+    
+    audioBg = document.getElementById('sndBackground');
+    audio120 = document.getElementById('snd120');
+    audio30 = document.getElementById('snd30');
+    audioRebootSys = document.getElementById('sndRebootSys');
+    audioReboot50 = document.getElementById('sndReboot50');
+    audioBoom = document.getElementById('sndBoom');
+    audioKeycard = document.getElementById('sndKeycard');
+    audioDefused = document.getElementById('sndDefused');
+    
+    allAudio = [audioBg, audio120, audio30, audioRebootSys, audioReboot50, audioBoom, audioKeycard, audioDefused];
+
+    // Генерация клавиатуры
+    const keysData = ['PWR', 'N2', 'O2', 'SYS', 'CMD', 'RUN', 'HALT', 'FAN', 'GRD', 'AUX', 'RST', 'SEC'];
+    const shuffledKeys = [...keysData].sort(() => Math.random() - 0.5);
+
+    shuffledKeys.forEach(label => {
+      const btn = document.createElement('button');
+      btn.className = 'btn-key';
+      btn.textContent = label;
+      btn.addEventListener('pointerdown', (e) => onKeyPress(e, btn));
+      mainKeys.appendChild(btn);
+      buttons.push(btn);
+    });
+  });
+
+  // ═══════════════ СТАРТ ИГРЫ ═══════════════
+  window.startGame = function() {
+    unlockAudioTracks(); // Разблокируем все MP3 треки для браузера
+
+    document.getElementById('introScreen').classList.add('hidden');
+    document.getElementById('gameScreen').classList.add('active');
+    
+      // 👇 ГЛУШИМ ГЛОБАЛЬНУЮ МУЗЫКУ ПРИ СТАРТЕ
+    if (typeof MusicManager !== 'undefined') MusicManager.pause();
+    
+    targetSwitches = [Math.random() > 0.5, Math.random() > 0.5, Math.random() > 0.5, Math.random() > 0.5];
+    relayTarget.innerText = `REQUIRED: A:${targetSwitches[0]?'ON':'OFF'} B:${targetSwitches[1]?'ON':'OFF'} C:${targetSwitches[2]?'ON':'OFF'} D:${targetSwitches[3]?'ON':'OFF'}`;
+    
+    updateUI();
+    screenMessage.textContent = 'INITIATING DETONATION SEQUENCE...';
+    screenMessage.className = '';
+
+    // Воспроизводим заглавный звук 120secSiren.mp3
+    if (audio120) {
+      playSound(audio120, 0.8);
+      audio120.onended = () => startActualTimer();
+    } else {
+      startActualTimer();
+    }
+  };
+
+  function startActualTimer() {
+    if (timerRunning || isGameOver) return;
+    
+    screenMessage.textContent = '';
+    timerRunning = true;
+    lastTimestamp = performance.now();
+    
+    // Запускаем фоновую сирену (siren.mp3)
+    if (audioBg) {
+      playSound(audioBg, 0.4);
+    }
+    
+    requestAnimationFrame(tick);
+  }
+
+  // ═══════════════ ВЗАИМОДЕЙСТВИЕ С ПАНЕЛЬЮ ═══════════════
+  window.toggleSwitch = function(index) {
+    if (isPanelLocked || isGameOver || rebootInProgress || isRebootingDone) return;
+    switchStates[index] = !switchStates[index];
+    document.getElementById('sw'+index).classList.toggle('on', switchStates[index]);
+  };
+
+  window.onCardSlot = function() {
+    if (isGameOver || isPanelLocked || rebootInProgress) return;
+    playSound(audioKeycard, 0.8);
+    flashMessage('ACCESS DENIED. CAPTAIN CLEARANCE REQUIRED.', 'error');
+  };
+
+  window.onRedBtn = function() {
+    if (isGameOver || isPanelLocked || rebootInProgress) return;
+    if (isAbortUnlocked) {
+      winGame();
+    } else {
+      flashMessage('MANUAL OVERRIDE DENIED.', 'error');
+    }
+  };
+
+  function onKeyPress(e, btn) {
+    e.preventDefault();
+    if (rebootInProgress || !timerRunning || isPanelLocked || isGameOver) return;
+
+    btn.classList.add('active');
+    setTimeout(() => btn.classList.remove('active'), 150);
+
+    const char = btn.textContent;
+
+    if (isRebootingDone && !isAbortUnlocked) {
+      if (char === secretCode[inputBuffer.length]) {
+        inputBuffer.push(char);
+        if (inputBuffer.length === secretCode.length) {
+          isAbortUnlocked = true;
+          flashMessage('OVERRIDE ACCEPTED. PRESS RED BTN.', 'success');
+          document.getElementById('redBtn').classList.add('active-abort');
+        } else {
+          screenMessage.className = '';
+          screenMessage.textContent = `INPUT: ${inputBuffer.join(' > ')}`;
+        }
+      } else {
+        inputBuffer = [];
+        timeLeft = Math.max(0, timeLeft - 5);
+        flashMessage('WRONG SEQUENCE -5s', 'error');
+        checkLock();
+      }
+      return;
+    }
+
+    if (char === 'RST' && !isRebootingDone) {
+      const isCorrect = switchStates.every((val, i) => val === targetSwitches[i]);
+      if (isCorrect) {
+        const isReal = Math.random() > 0.5;
+        triggerReboot(isReal);
+      } else {
+        timeLeft = Math.max(0, timeLeft - 5);
+        flashMessage('INTERLOCK FAIL -5s', 'error');
+        checkLock();
+      }
+      return;
+    }
+  }
+
+  // ═══════════════ ЛОГИКА ПЕРЕЗАГРУЗКИ ═══════════════
+  function triggerReboot(isReal) {
+    rebootInProgress = true;
+    timerRunning = false;
+    
+    if (audioBg) audioBg.pause();
+    
+    document.body.classList.add('rebooting');
+    relayTarget.innerText = `BYPASSING INTERLOCKS...`;
+    
+    playSound(audioRebootSys, 0.8);
+    
+    screenMessage.className = '';
+    screenMessage.textContent = 'REBOOTING...';
+
+    if (isReal) {
+        const codeSource = ['N2', 'SYS', 'CMD', 'FAN', 'GRD', 'SEC'];
+        const shuffled = [...codeSource].sort(() => Math.random() - 0.5);
+        secretCode = [shuffled[0], shuffled[1], shuffled[2]];
+
+        setTimeout(() => { if(rebootInProgress) screenMessage.textContent = 'MEM CHECK OK'; }, 2000);
+        setTimeout(() => {
+            if(rebootInProgress) {
+                screenMessage.className = 'locked';
+                screenMessage.innerHTML = `OVERRIDE CODE:<br>${secretCode.join(' > ')}`;
+            }
+        }, 4000);
+    } else {
+        setTimeout(() => {
+            if(rebootInProgress) screenMessage.textContent = 'MEM CHECK FAILED';
+        }, 4000);
+    }
+
+    setTimeout(() => {
+      rebootInProgress = false;
+      timerRunning = true;
+      lastTimestamp = performance.now();
+      document.body.classList.remove('rebooting');
+      
+      if (isReal) {
+          timeLeft = 55.0; 
+          isRebootingDone = true;
+          relayTarget.innerText = `SYSTEM OVERRIDE READY`;
+          screenMessage.className = '';
+          screenMessage.textContent = `INPUT: WAITING...`;
+      } else {
+          flashMessage('SYS ERROR: REBOOT FAILED', 'error');
+      }
+
+      if (audioBg && !isPanelLocked) playSound(audioBg, 0.4);
+
+      switchStates = [false, false, false, false];
+      [0,1,2,3].forEach(i => document.getElementById('sw'+i).classList.remove('on'));
+      
+      checkLock();
+    }, REBOOT_DURATION);
+  }
+
+  function flashMessage(text, type) {
+    screenMessage.className = type;
+    screenMessage.textContent = text;
+    terminalBody.classList.add('error-flash');
+    
+    setTimeout(() => {
+      terminalBody.classList.remove('error-flash');
+      if (isRebootingDone && !isAbortUnlocked && !rebootInProgress) {
+          screenMessage.className = '';
+          screenMessage.textContent = `INPUT: ${inputBuffer.length > 0 ? inputBuffer.join(' > ') : 'WAITING...'}`;
+      } else if (!isPanelLocked && !isGameOver && !rebootInProgress) {
+          screenMessage.textContent = '';
+          screenMessage.className = '';
+      }
+    }, 1500);
+  }
+
+  function checkLock() { if (timeLeft <= LOCK_TIME && !isPanelLocked && !isRebootingDone) lockPanel(); }
+
+  function lockPanel() {
+    isPanelLocked = true;
+    document.body.classList.add('panic', 'locked');
+    if (audioBg) audioBg.pause();
+
+    screenMessage.className = 'locked';
+    screenMessage.innerHTML = `DETONATION IN PROGRESS<br><br>THE PANEL IS LOCKED`;
+    
+    buttons.forEach(b => b.style.pointerEvents = 'none');
+  }
+
+  function winGame() {
+    isGameOver = true;
+    timerRunning = false;
+    document.body.classList.remove('panic', 'locked');
+    terminalBody.style.borderColor = '#4ade80';
+    
+    pauseAllAudio();
+    alarmLight.classList.remove('active');
+
+    playSound(audioDefused, 0.8);
+
+    screenTimer.className = 'safe';
+    screenMessage.className = 'success';
+    screenMessage.textContent = 'READY';
+    
+    document.getElementById('redBtn').classList.remove('active-abort');
+    relayTarget.innerText = `BOMB DEFUSED`;
+    buttons.forEach(b => b.style.pointerEvents = 'none');
+  }
+
+  function gameOver() {
+    isGameOver = true;
+    timerRunning = false;
+    document.body.classList.remove('panic');
+    
+    pauseAllAudio();
+    alarmLight.classList.remove('active');
+    playSound(audioBoom, 1.0);
+
+    screenTimer.className = 'red';
+    screenMessage.className = 'error';
+    screenMessage.textContent = 'BOOM';
+    relayTarget.innerText = `DETONATION COMPLETE`;
+    buttons.forEach(b => b.style.pointerEvents = 'none');
+  }
+
+  function tick(now) {
+    if (timerRunning && !rebootInProgress && !isGameOver) {
+      const dt = (now - lastTimestamp) / 1000;
+      timeLeft -= dt;
+      
+      // Воспроизведение ReloadDetonation50sec.mp3
+      if (isRebootingDone && timeLeft <= 55.0 && !played50s) {
+          played50s = true;
+          playSound(audioReboot50, 0.8);
+      }
+
+      // Воспроизведение Detonation30sec.mp3
+      if (timeLeft <= 35.0 && !played30s) {
+          played30s = true;
+          playSound(audio30, 0.9);
+          alarmLight.classList.add('active');
+      }
+
+      if (timeLeft <= LOCK_TIME && !isPanelLocked && !isRebootingDone) lockPanel();
+      if (timeLeft <= 0) { timeLeft = 0; gameOver(); return; }
+    }
+    lastTimestamp = now;
+    updateUI();
+    requestAnimationFrame(tick);
+  }
+
+  function updateUI() {
+    if (isGameOver && timeLeft <= 0) return;
+
+    const m = Math.floor(timeLeft / 60);
+    const s = Math.floor(timeLeft % 60);
+    const ms = Math.floor((timeLeft % 1) * 100);
+    
+    screenTimer.className = '';
+    if (timeLeft > 60) screenTimer.classList.add('safe');
+    else if (timeLeft > 30) screenTimer.classList.add('orange');
+    else screenTimer.classList.add('red');
+
+    screenTimer.textContent = `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}:${String(ms).padStart(2, '0')}`;
+  }
+</script>
+</body>
+</html>

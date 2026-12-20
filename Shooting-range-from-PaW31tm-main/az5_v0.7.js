@@ -1,0 +1,3083 @@
+/* ═══════════════════════════════════════════════════════════════
+   AZ5.JS — режим «АЗ-5», расширенная альфа (v0.7)
+   Canvas, вид сверху, свободное движение, граф комнат.
+
+   Что уже работает:
+   • карта из 25 помещений увеличенного масштаба, с петлями и альтернативными маршрутами;
+   • 11 стартовых сценариев без повторения двух одинаковых подряд;
+   • управление: левый палец — движение, правый — прицел, отдельная кнопка огня;
+     ПК: WASD, мышь, Shift, R, E (ДЕЙСТВИЕ), Esc;
+   • охрана: 7–10 случайно размещаемых NPC, случайные патрули, предупреждение перед огнём;
+   • камеры и добыча случайно размещаются; стартовая зона защищена от обнаружения первые 8 секунд;
+   • C.A.S.S.I.E.: копит улики (не реагирует на каждый шаг);
+   • Epsilon-11: прибывают после тревоги, ищут по комнатам,
+     общий интел отряда, подкрепление при потерях;
+   • все двери закрыты; открываются через ДЕЙСТВИЕ, с ключ-картами Level 1–3;
+   • визуальный пост интеркома с мебелью, радио и сигнализацией;
+   • Epsilon-11 входит через дверь выбранного удалённого сектора, не появляется в вестибюле;
+   • цель: ключ-карта → «Альфа» → удерживать ДЕЙСТВИЕ 3 с.
+
+   Не сделано (заглушки в плане): гранаты, формации «живая стена»,
+   ПНВ/свет, SCP-207/330, стерилизация, «Мёртвая Рука», события.
+
+   API:  AZ5.play(overlayEl) → Promise({win,time,kills})
+         AZ5.stop()
+   Зависимости (необязательные): Storage, WeaponFX из игры.
+   ═══════════════════════════════════════════════════════════════ */
+(function(){
+'use strict';
+
+const T = 40, MW = 60, MH = 34, TAU = Math.PI * 2;
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+const rnd = (a, b) => a + Math.random() * (b - a);
+const dist = (ax, ay, bx, by) => Math.hypot(ax - bx, ay - by);
+function angDiff(a, b){ let d = (b - a) % TAU; if (d > Math.PI) d -= TAU; if (d < -Math.PI) d += TAU; return d; }
+
+/* ─────────────────────────────────────────────────────────────
+   НАСТРОЙКИ БАЛАНСА
+   ───────────────────────────────────────────────────────────── */
+const CFG = {
+  PLAYER_HP: 100, MAG: 12, RESERVE: 36, RELOAD_S: 1.3, FIRE_CD: 0.28, PLAYER_DMG: 20,
+  MP5_MAG: 25, MP5_RELOAD_S: 1.6, MP5_FIRE_CD: 0.13, MP5_DMG: 16,
+  ARMOR_MAX: 75, ARMOR_REDUCE: 0.15,
+  MED_INSTANT_HEAL: 35, MED_INV_HEAL: 30, MED_INV_MAX: 2,
+  ADR_INV_MAX: 2, ADR_USE_TIME: 2.0, ADR_DURATION: 15.0, ADR_SPEED_MULT: 1.15, ADR_TOTAL_HEAL: 65, ADR_SPAWN_CHANCE: 0.45,
+  DEAD_HAND_TIME: 90.0,
+  STERIL_START: 15 * 60,
+  STERIL_GAS_DPS_SHARE: 0.25,
+  WALK: 95, RUN: 170, STICK_R: 62, RUN_AT: 0.85,
+  VIS: 380,                       // дальность обзора игрока (px)
+  GUARDS_HP: 55, EPS_HP: 100,
+  CASSIE_LIMIT: 5.0,              // накопленные подтверждённые улики до общей тревоги
+  CASSIE_DECAY: 0.12,             // постепенное затухание улик в сек
+  MOGA_DELAY: 20,                 // сек от тревоги до прибытия Epsilon-11
+  SQUAD: 10,
+  REINF_LOSS: 0.5, REINF_CHANCE: 0.5, REINF_DELAY: 15,
+  GLASS_CAM_SHARE: [0.05, 0.15],  // доля уязвимых камер за забег
+  ALPHA_HOLD: 3.0,
+  GUARD_VISION: 235, GUARD_FOV: 1.65, GUARD_REACTION: 1.05,
+  GUARD_DAMAGE: 6, GUARD_SPREAD: 0.11, GUARD_FIRE_CD: 0.95,
+  GUARD_COUNT_MIN: 10, GUARD_COUNT_MAX: 10, CHALLENGE_TIME: 3.5,
+  SCIENTIST_COUNT_MIN: 3, SCIENTIST_COUNT_MAX: 5,
+  ENGINEER_COUNT_MIN: 3, ENGINEER_COUNT_MAX: 5
+};
+
+/* ─────────────────────────────────────────────────────────────
+   КАРТА: комнаты (в тайлах) и двери. Граф связей считается сам.
+   ───────────────────────────────────────────────────────────── */
+const ROOMS = [
+  { n: 'Вестибюль',          x: 2,  y: 16, w: 8,  h: 8, c: '#27303c' },  // 0
+  { n: 'Офис',               x: 2,  y: 9,  w: 8,  h: 6, c: '#2d3441' },  // 1
+  { n: 'КПП',                x: 11, y: 13, w: 6,  h: 5, c: '#322f29' },  // 2
+  { n: 'Лаборатория',        x: 18, y: 13, w: 7,  h: 5, c: '#243439' },  // 3
+  { n: 'Серверная',          x: 26, y: 13, w: 6,  h: 5, c: '#292a3d' },  // 4
+  { n: 'Коридор',            x: 11, y: 19, w: 22, h: 2, c: '#2e2f37' },  // 5
+  { n: 'Склад',              x: 11, y: 22, w: 5,  h: 4, c: '#332f29' },  // 6
+  { n: 'Оружейная',          x: 19, y: 22, w: 6,  h: 4, c: '#3a2b2b' },  // 7
+  { n: 'Боеголовка «Альфа»', x: 34, y: 17, w: 4,  h: 6, c: '#3b2626' },  // 8
+  { n: 'Служебный вход',     x: 2,  y: 2,  w: 8,  h: 6, c: '#303744' },  // 9
+  { n: 'Комната персонала',  x: 11, y: 3,  w: 8,  h: 6, c: '#303744' },  // 10
+  { n: 'Медицинский блок',   x: 20, y: 3,  w: 8,  h: 6, c: '#293b39' },  // 11
+  { n: 'Технический блок',   x: 29, y: 3,  w: 8,  h: 6, c: '#34343b' },  // 12
+  { n: 'Электрощитовая',     x: 38, y: 3,  w: 8,  h: 6, c: '#3b3429' },  // 13
+  { n: 'Северный коридор',   x: 11, y: 10, w: 38, h: 2, c: '#2e2f37' },  // 14
+  { n: 'Восточный коридор',  x: 39, y: 17, w: 2,  h: 6, c: '#2e2f37' },  // 15
+  { n: 'Электротехническая лаборатория', x: 42, y: 17, w: 7, h: 6, c: '#29383b' }, // 16
+  { n: 'Южный коридор',      x: 26, y: 24, w: 23, h: 1, c: '#2e2f37' },  // 17
+  { n: 'Архив',              x: 27, y: 26, w: 7,  h: 6, c: '#34313b' },  // 18
+  { n: 'Погрузочная зона',   x: 36, y: 26, w: 7,  h: 6, c: '#38332d' }, // 19
+  { n: 'Вертикальный техкоридор', x: 39, y: 13, w: 2, h: 3, c: '#2e2f37' }, // 20
+  { n: 'Комната отдыха',     x: 2,  y: 25, w: 8,  h: 6, c: '#34343b' }, // 21
+  { n: 'Архив персонала',    x: 11, y: 27, w: 7,  h: 5, c: '#34313b' }, // 22
+  { n: 'Мастерская',         x: 19, y: 27, w: 7,  h: 5, c: '#39342e' }, // 23
+  { n: 'Проход между складом и оружейной', x: 17, y: 22, w: 1, h: 4, c: '#2e2f37' }, // 24
+  { n: 'Gate A',             x: 50, y: 7,  w: 8,  h: 8, c: '#232e35' }, // 25
+  { n: 'Gate B',             x: 50, y: 16, w: 8,  h: 8, c: '#2a2e36' }  // 26
+];
+const ROOM = { LOBBY: 0, OFFICE: 1, CHECK: 2, LAB: 3, SERVER: 4, CORR: 5, STORE: 6, ARMORY: 7, ALPHA: 8,
+  ENTRY: 9, STAFF: 10, MED: 11, TECH: 12, POWER: 13, NORTH: 14, EAST: 15, ELEC_LAB: 16, SOUTH: 17, ARCHIVE: 18, LOADING: 19, VERT: 20, REST: 21, STAFF_ARCHIVE: 22, WORKSHOP: 23, STORE_ARMORY_PASS: 24,
+  GATE_A: 25, GATE_B: 26 };
+const GATE_ROOM_IDS = new Set([ROOM.GATE_A, ROOM.GATE_B]); // комнаты Гейтов не получают мебель/лут/охрану
+// Зона Лёгкого Содержания (ЗЛС): отдельная область для процедуры стерилизации (не затрагивает Gate A/B и тяжёлый/восточный секторы)
+const LCZ_ROOMS = new Set([
+  ROOM.LOBBY, ROOM.OFFICE, ROOM.CHECK, ROOM.STORE, ROOM.STORE_ARMORY_PASS,
+  ROOM.REST, ROOM.STAFF_ARCHIVE, ROOM.WORKSHOP, ROOM.ENTRY, ROOM.STAFF
+]);
+const START_SCENARIOS = [
+  { name: 'Служебный вход', room: ROOM.ENTRY, x: 5.5 * T, y: 5 * T, ang: Math.PI / 2 },
+  { name: 'Комната персонала', room: ROOM.STAFF, x: 15 * T, y: 6 * T, ang: Math.PI / 2 },
+  { name: 'Медицинский блок', room: ROOM.MED, x: 25 * T, y: 6 * T, ang: Math.PI / 2 },
+  { name: 'Технический блок', room: ROOM.TECH, x: 35 * T, y: 6 * T, ang: Math.PI / 2 },
+  { name: 'Электрощитовая', room: ROOM.POWER, x: 45 * T, y: 6 * T, ang: Math.PI / 2 },
+  { name: 'Офисный сектор', room: ROOM.OFFICE, x: 6 * T, y: 12 * T, ang: 0 },
+  { name: 'Склад', room: ROOM.STORE, x: 14 * T, y: 24 * T, ang: 0 },
+  { name: 'Комната отдыха', room: ROOM.REST, x: 6 * T, y: 28 * T, ang: 0 },
+  { name: 'Архив персонала', room: ROOM.STAFF_ARCHIVE, x: 14.5 * T, y: 29.5 * T, ang: 0 },
+  { name: 'Мастерская', room: ROOM.WORKSHOP, x: 22.5 * T, y: 29.5 * T, ang: Math.PI }
+];
+const SAFE_START_ROOMS = new Set(START_SCENARIOS.map(s => s.room));
+const DOORS = [
+  { x: 10, y: 19 }, { x: 5, y: 15 }, { x: 13, y: 18 }, { x: 20, y: 18 },
+  { x: 28, y: 18 }, { x: 13, y: 21 }, { x: 21, y: 21 }, { x: 33, y: 19, locked: true },
+  { x: 5, y: 8 }, { x: 14, y: 9 }, { x: 24, y: 9 }, { x: 34, y: 9 }, { x: 44, y: 9 },
+  { x: 10, y: 11 }, { x: 14, y: 12 }, { x: 41, y: 19 },
+  { x: 39, y: 23 }, { x: 25, y: 24 }, { x: 30, y: 25 }, { x: 39, y: 25 },
+  // Поперечные связи верхнего сектора: несколько обходных маршрутов.
+  { x: 19, y: 6 }, { x: 28, y: 6 }, { x: 37, y: 6 },
+  // Дополнительные связи лабораторного и нижнего секторов.
+  { x: 17, y: 15 }, { x: 25, y: 15 }, { x: 16, y: 24 }, { x: 18, y: 24 },
+  // Вертикальный технический обход между северным и восточным секторами.
+  { x: 39, y: 12 }, { x: 39, y: 16 },
+  // Нижняя служебная ветка с альтернативным маршрутом к архиву.
+  { x: 5, y: 24 }, { x: 10, y: 29 }, { x: 18, y: 29 }, { x: 26, y: 29 }
+];
+const GATE_DEFS = [
+  {
+    id: 'A',
+    name: 'Gate A',
+    room: ROOM.GATE_A,
+    fromRoom: ROOM.NORTH,
+    tiles: [{ x: 49, y: 10 }, { x: 49, y: 11 }],
+    orientation: 'v',
+    openTime: 4.0,
+    req: 3,
+    elevator: { x: 55.5 * T, y: 11 * T, r: 44, evacTime: 6.0 }
+  },
+  {
+    id: 'B',
+    name: 'Gate B',
+    room: ROOM.GATE_B,
+    fromRoom: ROOM.ELEC_LAB,
+    tiles: [{ x: 49, y: 19 }, { x: 49, y: 20 }],
+    orientation: 'v',
+    openTime: 4.0,
+    req: 3,
+    elevator: { x: 55.5 * T, y: 20 * T, r: 44, evacTime: 6.0 }
+  }
+];
+const INTERCOM = { x: 14.5 * T, y: 15.5 * T }; // видимый пост связи в помещении КПП
+const ALPHA_PAD = { x: 36 * T, y: 20 * T, r: 40 };
+const POWER_PANEL = { x: (ROOMS[ROOM.POWER].x + 0.9) * T, y: (ROOMS[ROOM.POWER].y + 1.1) * T };
+let lastCardKeys = {};   // { 1: 'room:x,y', 2: ..., 3: ... } — куда клали карту в прошлом забеге
+
+const CORRIDOR_ROOMS = new Set([ROOM.CORR, ROOM.NORTH, ROOM.EAST, ROOM.SOUTH, ROOM.VERT, ROOM.STORE_ARMORY_PASS]);
+const ROOM_ACCESS = { [ROOM.LOBBY]:0, [ROOM.OFFICE]:1, [ROOM.CHECK]:0, [ROOM.LAB]:1, [ROOM.SERVER]:2, [ROOM.CORR]:0, [ROOM.STORE]:0, [ROOM.ARMORY]:2, [ROOM.ALPHA]:2, [ROOM.ENTRY]:0, [ROOM.STAFF]:0, [ROOM.MED]:1, [ROOM.TECH]:1, [ROOM.POWER]:1, [ROOM.NORTH]:0, [ROOM.EAST]:0, [ROOM.ELEC_LAB]:2, [ROOM.SOUTH]:0, [ROOM.ARCHIVE]:3, [ROOM.LOADING]:0, [ROOM.VERT]:0, [ROOM.REST]:0, [ROOM.STAFF_ARCHIVE]:1, [ROOM.WORKSHOP]:1, [ROOM.STORE_ARMORY_PASS]:0, [ROOM.GATE_A]:3, [ROOM.GATE_B]:3 };
+let grid, roomAt, doorMap, doors, gateMap, gates, adj, hopsM, explored;
+let furniture = []; // физические объекты окружения; создаются заново на каждый забег
+
+function buildMap(){
+  grid = new Uint8Array(MW * MH).fill(1);
+  roomAt = new Int16Array(MW * MH).fill(-1);
+  doorMap = {};
+  gateMap = {};
+  gates = [];
+  ROOMS.forEach((r, i) => {
+    for (let y = r.y; y < r.y + r.h; y++) for (let x = r.x; x < r.x + r.w; x++){
+      grid[y * MW + x] = 0; roomAt[y * MW + x] = i;
+    }
+    r.cx = (r.x + r.w / 2) * T; r.cy = (r.y + r.h / 2) * T;
+  });
+  adj = ROOMS.map(() => new Set());
+  doors = [];
+  DOORS.forEach((src, index) => {
+    const x = src.x, y = src.y, cell = y * MW + x;
+    // Дверь разрешена только в исходной стене, с двумя разными зонами
+    // по противоположным сторонам. Клетки внутри пола/комнаты отбрасываем.
+    if (x <= 0 || y <= 0 || x >= MW - 1 || y >= MH - 1 || grid[cell] === 0) return;
+    const lr = [roomAt[cell - 1], roomAt[cell + 1]], ud = [roomAt[cell - MW], roomAt[cell + MW]];
+    const pair = lr[0] >= 0 && lr[1] >= 0 && lr[0] !== lr[1] ? lr :
+                 ud[0] >= 0 && ud[1] >= 0 && ud[0] !== ud[1] ? ud : null;
+    if (!pair) return;
+    const d = { x, y, id: index + 1, open: false, locked: false, req: 0, rooms: pair.slice() };
+    grid[cell] = 0; roomAt[cell] = -2; doorMap[cell] = d; doors.push(d);
+    const roomSide = pair.filter(id => !CORRIDOR_ROOMS.has(id));
+    d.req = roomSide.length ? Math.max(...roomSide.map(id => ROOM_ACCESS[id] || 0)) : 0;
+    d.label = d.req === 0 ? 'без карты' : 'Level ' + d.req;
+    adj[pair[0]].add(pair[1]); adj[pair[1]].add(pair[0]);
+  });
+  // Гарантируем каждой стартовой комнате хотя бы один выход без карты.
+  // Если единственная дверь была уровня выше, стартовая дверь получает аварийный режим L0.
+  START_SCENARIOS.forEach(sc => {
+    const exits=doors.filter(d=>d.rooms.includes(sc.room));
+    if(exits.length && !exits.some(d=>d.req===0)){
+      exits.sort((a,b)=>a.req-b.req);
+      exits[0].req=0; exits[0].label='аварийный выход'; exits[0].startSafe=true;
+    }
+  });
+  // «Альфа» должна иметь ровно один вход, требующий не ниже Level 2.
+  const alphaDoors = doors.filter(d => d.rooms.includes(ROOM.ALPHA));
+  alphaDoors.forEach((d, i) => { d.req = 2; d.label = 'Level 2'; });
+  // Альфа-доступ контролируется отдельно; остальные прямые проёмы к комнате блокируются.
+  alphaDoors.slice(1).forEach(d => { d.req = 3; d.label = 'Level 3'; });
+
+  // Оружейная: все входы строго Level 2 (не ниже и не выше).
+  doors.filter(d => d.rooms.includes(ROOM.ARMORY)).forEach(d => {
+    d.req = 2;
+    d.label = 'Level 2';
+    d.startSafe = false;
+  });
+
+  // Гермоворота Gate A и Gate B: единый двухклеточный проём, ровно один вход со стороны комплекса.
+  GATE_DEFS.forEach(def => {
+    const tiles = def.tiles.map(t => ({ x: t.x, y: t.y }));
+    const cx = tiles.reduce((s, t) => s + (t.x + 0.5) * T, 0) / tiles.length;
+    const cy = tiles.reduce((s, t) => s + (t.y + 0.5) * T, 0) / tiles.length;
+    const gt = {
+      id: def.id,
+      name: def.name,
+      room: def.room,
+      fromRoom: def.fromRoom,
+      tiles,
+      orientation: def.orientation,
+      openTime: def.openTime,
+      req: def.req,
+      label: 'Level ' + def.req,
+      state: 'closed', // 'closed' | 'opening' | 'open'
+      openProgress: 0,
+      open: false,
+      isGate: true,
+      cx, cy,
+      rooms: [def.fromRoom, def.room],
+      elevator: {
+        x: def.elevator.x,
+        y: def.elevator.y,
+        r: def.elevator.r,
+        evacTime: def.elevator.evacTime,
+        state: 'idle', // 'idle' | 'evacuating' | 'done'
+        progress: 0
+      }
+    };
+    tiles.forEach(t => {
+      const cell = t.y * MW + t.x;
+      grid[cell] = 0;
+      roomAt[cell] = -3; // -3 = двухклеточные гермоворота Gate
+      gateMap[cell] = gt;
+    });
+    adj[def.fromRoom].add(def.room);
+    adj[def.room].add(def.fromRoom);
+    gates.push(gt);
+  });
+
+  const n = ROOMS.length;
+  hopsM = [];
+  for (let s = 0; s < n; s++){
+    const dd = new Array(n).fill(99); dd[s] = 0; const q = [s];
+    while (q.length){ const a = q.shift(); adj[a].forEach(b => { if (dd[b] === 99){ dd[b] = dd[a] + 1; q.push(b); } }); }
+    hopsM.push(dd);
+  }
+  explored = new Uint8Array(MW * MH);
+}
+
+function solid(tx, ty, forPlayer){
+  if (tx < 0 || ty < 0 || tx >= MW || ty >= MH) return true;
+  const i = ty * MW + tx;
+  if (grid[i]) return true;
+  const d = doorMap[i]; if (d && !d.open && forPlayer) return true;
+  const gt = gateMap[i]; if (gt && gt.state !== 'open') return true;
+  return false;
+}
+function blocked(x, y, r, pl){
+  const x0 = Math.floor((x - r) / T), x1 = Math.floor((x + r) / T);
+  const y0 = Math.floor((y - r) / T), y1 = Math.floor((y + r) / T);
+  for (let ty = y0; ty <= y1; ty++) for (let tx = x0; tx <= x1; tx++) if (solid(tx, ty, pl)) return true;
+  // Мебель и ящики — полноценные препятствия, а не только декорации.
+  for (const f of furniture) {
+    if (!f.solid) continue;
+    const cx = clamp(x, f.x - f.w/2, f.x + f.w/2), cy = clamp(y, f.y - f.h/2, f.y + f.h/2);
+    if (dist(x, y, cx, cy) < r) return true;
+  }
+  return false;
+}
+function roomOf(x, y){
+  const tx = Math.floor(x / T), ty = Math.floor(y / T);
+  if (tx < 0 || ty < 0 || tx >= MW || ty >= MH) return -1;
+  const id = roomAt[ty * MW + tx];
+  if (id === -2) return doorMap[ty * MW + tx].rooms[0];
+  if (id === -3) return gateMap[ty * MW + tx].fromRoom;
+  return id;
+}
+function walkable(x, y){ return !blocked(x, y, 8, false); }
+function randPointInRoom(id){
+  const r = ROOMS[id];
+  for (let i = 0; i < 12; i++){
+    const x = (r.x + 0.8 + Math.random() * (r.w - 1.6)) * T, y = (r.y + 0.8 + Math.random() * (r.h - 1.6)) * T;
+    if (walkable(x, y)) return { x, y };
+  }
+  return { x: r.cx, y: r.cy };
+}
+
+/* Видимость по прямой (шаг 8 px). Закрытые двери взгляд не блокируют. */
+function los(x1, y1, x2, y2){
+  const d = dist(x1, y1, x2, y2), n = Math.ceil(d / 8);
+  for (let i = 1; i < n; i++){
+    const t = i / n;
+    const tx = Math.floor((x1 + (x2 - x1) * t) / T), ty = Math.floor((y1 + (y2 - y1) * t) / T);
+    if (solid(tx, ty, false)) return false;
+    const di = doorMap[ty * MW + tx]; if (di && !di.open) return false;
+    const gi = gateMap[ty * MW + tx]; if (gi && gi.state !== 'open') return false;
+  }
+  return true;
+}
+function castRay(x, y, a, maxD, mark){
+  const c = Math.cos(a), s = Math.sin(a);
+  let d = 0;
+  while (d < maxD){
+    d += 6;
+    const tx = Math.floor((x + c * d) / T), ty = Math.floor((y + s * d) / T);
+    if (tx < 0 || ty < 0 || tx >= MW || ty >= MH) return d;
+    if (mark) explored[ty * MW + tx] = 1;
+    const ti = ty * MW + tx;
+    if (grid[ti] || (doorMap[ti] && !doorMap[ti].open) || (gateMap[ti] && gateMap[ti].state !== 'open')) return d;
+  }
+  return maxD;
+}
+
+/* Поиск пути BFS по тайлам с учётом уровня доступа NPC к дверям и гермоворотам. */
+function findPath(sx, sy, tx, ty, maxDoorReq = 99){
+  const s = Math.floor(sy / T) * MW + Math.floor(sx / T);
+  let g = Math.floor(ty / T) * MW + Math.floor(tx / T);
+  if (s === g) return [{ x: tx, y: ty }];
+  if (grid[g]) return [];
+  const prev = new Int32Array(MW * MH).fill(-1);
+  prev[s] = s;
+  const q = [s]; let h = 0, found = false;
+  while (h < q.length){
+    const a = q[h++];
+    if (a === g){ found = true; break; }
+    const ax = a % MW, ay = (a / MW) | 0;
+    const nb = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+    for (let k = 0; k < 4; k++){
+      const bx = ax + nb[k][0], by = ay + nb[k][1];
+      if (bx < 0 || by < 0 || bx >= MW || by >= MH) continue;
+      const b = by * MW + bx;
+      if (grid[b] || prev[b] !== -1) continue;
+      const dObj = doorMap[b];
+      if (dObj && dObj.req > maxDoorReq) continue;
+      const gObj = gateMap[b];
+      if (gObj && gObj.state !== 'open' && maxDoorReq < 3) continue;
+      prev[b] = a; q.push(b);
+    }
+  }
+  if (!found) return [];
+  const out = []; let c = g;
+  while (c !== s){ out.push({ x: (c % MW) * T + T / 2, y: ((c / MW) | 0) * T + T / 2 }); c = prev[c]; }
+  out.reverse();
+  out[out.length - 1] = { x: tx, y: ty };
+  return out;
+}
+
+/* ─────────────────────────────────────────────────────────────
+   ЗВУК (WeaponFX из игры, если подключён)
+   ───────────────────────────────────────────────────────────── */
+const sfx = {
+  shot(){ fx('noise', { dur: .13, filter: 'lowpass', freq: 1900, gain: .4 }); fx('tone', { type: 'square', f0: 300, f1: 70, dur: .1, gain: .12 }); },
+  far(){ fx('noise', { dur: .1, filter: 'lowpass', freq: 900, gain: .16 }); },
+  reload(){ fx('noise', { dur: .04, filter: 'bandpass', freq: 2200, q: 5, gain: .2 }); fx('tone', { type: 'square', f0: 500, f1: 300, dur: .05, gain: .05, delay: .5 }); },
+  pick(){ fx('tone', { type: 'sine', f0: 800, f1: 1200, dur: .1, gain: .12 }); },
+  hit(){ fx('tone', { type: 'sine', f0: 160, f1: 60, dur: .12, gain: .3 }); },
+  alarm(){ fx('tone', { type: 'sawtooth', f0: 520, f1: 340, dur: .5, gain: .14 }); fx('tone', { type: 'sawtooth', f0: 520, f1: 340, dur: .5, gain: .14, delay: .6 }); },
+  glass(){ fx('noise', { dur: .15, filter: 'highpass', freq: 3000, gain: .2 }); },
+  win(){ fx('tone', { type: 'sine', f0: 660, f1: 990, dur: .4, gain: .2 }); }
+};
+function fx(kind, o){ try { if (typeof WeaponFX !== 'undefined' && WeaponFX[kind]) WeaponFX[kind](o); } catch(e){} }
+
+/* ─────────────────────────────────────────────────────────────
+   СОСТОЯНИЕ
+   ───────────────────────────────────────────────────────────── */
+let host, cv, ctx, cssW = 0, cssH = 0, dpr = 1, S = 1;
+let raf = 0, lastT = 0, running = false, resolveFn = null;
+let G = null;                 // мир забега
+let alphaTerminalActive = false;
+let alphaTerminalInst = null;
+let lastStartScenario = -1;
+let now = 0;                  // игровое время, сек
+const inp = {
+  mv: { id: null, ox: 0, oy: 0, x: 0, y: 0 },
+  aim: { id: null, ox: 0, oy: 0, x: 0, y: 0 },
+  keys: {}, mouse: { x: 0, y: 0, has: false, down: false },
+  use: false, useId: null, fire: false, fireId: null
+};
+const bound = [];
+
+/* Достижимость с учётом уже имеющегося уровня карты доступа. */
+function reachableRooms(startRoom, accessLevel){
+  const seen = new Set([startRoom]), q = [startRoom];
+  for (let h = 0; h < q.length; h++){
+    const a = q[h];
+    doors.forEach(d => {
+      if (d.req > accessLevel || d.rooms.length !== 2 || !d.rooms.includes(a)) return;
+      const b = d.rooms[0] === a ? d.rooms[1] : d.rooms[0];
+      if (!seen.has(b)){ seen.add(b); q.push(b); }
+    });
+  }
+  return seen;
+}
+function validStartScenario(s){
+  const r = reachableRooms(s.room, 0);
+  return r.size > 1 && [...r].some(id => id !== ROOM.ALPHA && ROOMS[id].w >= 3 && ROOMS[id].h >= 3);
+}
+function heldCardLevel(P){ return [3, 2, 1].find(level => P.cards[level]) || 0; }
+function hasAccess(P, requiredLevel){ return requiredLevel <= 0 || heldCardLevel(P) >= requiredLevel; }
+function safeItemPoint(roomId){
+  const r = ROOMS[roomId];
+  for (let i=0;i<30;i++){
+    const x=(r.x+1+Math.random()*Math.max(.1,r.w-2))*T;
+    const y=(r.y+1+Math.random()*Math.max(.1,r.h-2))*T;
+    if (walkable(x, y) &&
+  !furniture.some(f => Math.abs(f.x - x) < f.w / 2 + 13 && Math.abs(f.y - y) < f.h / 2 + 13) &&
+  !(G && G.items && G.items.some(it => !it.taken && dist(it.x, it.y, x, y) < 30)) &&
+  !(G && G.guards && G.guards.some(g => !g.dead && dist(g.x, g.y, x, y) < 36)) &&
+  !(G && G.eps && G.eps.some(e => !e.dead && dist(e.x, e.y, x, y) < 36))) return { x, y };
+  }
+  return {x:r.cx,y:r.cy};
+}
+function placeProgressionCards(startRoom){
+  const excludedRooms = new Set([ROOM.CHECK, ROOM.ALPHA, ...GATE_ROOM_IDS]);
+  const isCardFurniture = f => f.searchable && (f.type === 'crate' || f.type === 'desk') && !excludedRooms.has(f.room);
+  const usedIds = new Set();
+  const usedRoomsThisRun = new Set();
+  const keyOf = f => f.room + ':' + Math.round(f.x) + ',' + Math.round(f.y);
+
+  const ensurePool = (reachableSet) => {
+    const pool = furniture.filter(f => isCardFurniture(f) && reachableSet.has(f.room) && !usedIds.has(f.id));
+    if (pool.length) return pool;
+    // Резервный ящик: только в достижимой комнате, не в интеркоме/Альфе/Гейтах и не в коридоре.
+    const candidates = [...reachableSet].filter(id =>
+      id !== ROOM.CHECK && id !== ROOM.ALPHA && !CORRIDOR_ROOMS.has(id) && !GATE_ROOM_IDS.has(id) &&
+      ROOMS[id] && ROOMS[id].w >= 4 && ROOMS[id].h >= 4);
+    if (!candidates.length) return [];
+    let prefer = candidates.filter(id => !usedRoomsThisRun.has(id));
+    if (!prefer.length) prefer = candidates;
+    const roomId = prefer[Math.floor(Math.random() * prefer.length)];
+    const pos = safeItemPoint(roomId);
+    const f = { id: 'fc' + (furniture.length + 1 + ((Math.random() * 1000) | 0)), room: roomId,
+                type: 'crate', x: pos.x, y: pos.y, w: 26, h: 26,
+                solid: true, searchable: true, searched: false, contents: [] };
+    furniture.push(f);
+    return [f];
+  };
+
+  const placeCard = (level, kind) => {
+    const reachable = new Set(reachableRooms(startRoom, level));
+    const pool = ensurePool(reachable);
+    if (!pool.length) return false;
+
+    // Приоритеты:
+    //  1) не тот же ящик, что в прошлом забеге, и не комната, где уже лежит другая карта;
+    //  2) не комната, где уже лежит другая карта;
+    //  3) не тот же ящик, что в прошлом забеге;
+    //  4) любой из пула.
+    let filtered = pool.filter(f => keyOf(f) !== lastCardKeys[kind] && !usedRoomsThisRun.has(f.room));
+    if (!filtered.length) filtered = pool.filter(f => !usedRoomsThisRun.has(f.room));
+    if (!filtered.length) filtered = pool.filter(f => keyOf(f) !== lastCardKeys[kind]);
+    if (!filtered.length) filtered = pool;
+
+    const f = filtered[Math.floor(Math.random() * filtered.length)];
+    f.contents.length = 0;
+    f.contents.push(kind);
+    usedIds.add(f.id);
+    usedRoomsThisRun.add(f.room);
+    lastCardKeys[kind] = keyOf(f);
+    return true;
+  };
+
+  placeCard(0, 'card1');
+  placeCard(1, 'card2');
+  placeCard(2, 'card3');
+}
+
+
+function makeFurniture(){
+  furniture = [];
+  const add = (room, type, x, y, w, h, searchable=false, contents=[]) => {
+  const obj={id:'f'+(furniture.length+1),room,type,x,y,w,h,solid:true,searchable,searched:false,contents:contents.slice()};
+  if (furniture.some(a => Math.abs(a.x-x) < (a.w+w)/2+7 && Math.abs(a.y-y) < (a.h+h)/2+7)) return null;
+  // Не ставим мебель на точку старта любого сценария (иначе игрок застрянет).
+  if (START_SCENARIOS.some(sc => {
+    const nx = clamp(sc.x, x - w/2, x + w/2), ny = clamp(sc.y, y - h/2, y + h/2);
+    return dist(sc.x, sc.y, nx, ny) < 26;
+  })) return null;
+  // Не перекрываем стены и дверные проёмы углами мебели.
+  const corners = [[x-w/2,y-h/2],[x+w/2,y-h/2],[x-w/2,y+h/2],[x+w/2,y+h/2]];
+  for (const [cx2, cy2] of corners){
+    const tx = Math.floor(cx2 / T), ty = Math.floor(cy2 / T);
+    if (tx < 0 || ty < 0 || tx >= MW || ty >= MH) return null;
+    const ci = ty * MW + tx;
+    if (grid[ci]) return null;
+    if (doorMap[ci]) return null;
+  }
+  furniture.push(obj); return obj;
+};
+  // Компактные схемы по назначению помещений. Объекты ставятся в безопасной зоне пола.
+  ROOMS.forEach((r,id)=>{ if(CORRIDOR_ROOMS.has(id)||r.w<4||r.h<4||id===ROOM.ALPHA||id===ROOM.CHECK||GATE_ROOM_IDS.has(id)) return;
+    const cx=r.cx, cy=r.cy;
+    const xL=(r.x+1.1)*T, xR=(r.x+r.w-1.1)*T, yT=(r.y+1.1)*T, yB=(r.y+r.h-1.1)*T;
+    const randEmpty = (arr) => Math.random() < 0.25 ? [] : arr;
+    if([ROOM.OFFICE,ROOM.CHECK,ROOM.STAFF,ROOM.REST,ROOM.ARCHIVE,ROOM.STAFF_ARCHIVE].includes(id)){
+      add(id,'desk',cx-22,cy-15,48,25,true,id===ROOM.ARCHIVE||id===ROOM.STAFF_ARCHIVE?['letter']:['note']);
+      add(id,'locker',cx+25,cy+18,24,34,true,['ammo','letter']);
+      add(id,'cabinet',xL,yT,24,28,true,randEmpty(['note','letter']));
+      add(id,'crate',xR,yB,25,25,true,randEmpty(['ammo','med','note']));
+      if(r.w>=7&&r.h>=5) add(id,'shelf',xR,yT+4,24,36,true,randEmpty(['letter','note']));
+      if(id===ROOM.REST) add(id,'crate',xL,yB,26,24,true,randEmpty(['med','note']));
+    } else if([ROOM.LAB,ROOM.ELEC_LAB,ROOM.TECH,ROOM.POWER,ROOM.WORKSHOP].includes(id)){
+      add(id,'workbench',cx-22,cy-17,48,24,true,['med','note']);
+      add(id,'cabinet',cx+24,cy+18,25,32,true,['ammo']);
+      add(id,'crate',xL,yB,26,26,true,randEmpty(['ammo','note','med']));
+      add(id,'shelf',xR,yT+4,24,34,true,randEmpty(['letter','note']));
+      if(r.w>=7) add(id,'crate',xR-4,yB,24,24,true,randEmpty(['ammo','note']));
+      if(id===ROOM.POWER){ add(id,'cabinet',cx-24,cy+20,24,30,true,['rare_power_note']); add(id,'crate',cx+24,cy-18,25,25,true,['flashlight','ammo']); add(id,'crate',cx+2,cy+22,25,25,true,['flashlight']); }
+    } else if([ROOM.SERVER,ROOM.STORE,ROOM.ARMORY,ROOM.LOADING].includes(id)){
+      add(id,'shelf',cx-23,cy-16,24,46,true,['ammo','letter']);
+      add(id,'crate',cx+18,cy+16,27,27,true,['ammo']);
+      add(id,'crate',xL,yT,26,26,true,randEmpty(['ammo','note']));
+      add(id,'cabinet',xR,yB,24,28,true,randEmpty(['letter','ammo','med']));
+      if(id===ROOM.STORE||id===ROOM.LOADING) add(id,'crate',cx-16,cy+19,26,26,true,['med']);
+      if(id===ROOM.STORE){ add(id,'crate',cx-20,cy-20,25,25,true,['flashlight','ammo']); add(id,'crate',cx+2,cy-20,25,25,true,['flashlight']); add(id,'shelf',cx+24,cy+20,24,46,true,['ammo','med']); }
+      if(id===ROOM.ARMORY||id===ROOM.LOADING) add(id,'crate',xR,yT,26,26,true,randEmpty(['ammo','med']));
+    } else if(id===ROOM.MED){
+      add(id,'bed',cx-22,cy-12,48,27,false,[]); add(id,'cabinet',cx+24,cy+18,24,30,true,['med','note']);
+      add(id,'crate',xL,yT,25,25,true,randEmpty(['med','note']));
+      add(id,'cabinet',xR,yB,24,28,true,randEmpty(['med','letter']));
+    } else if(id===ROOM.LOBBY || id===ROOM.ENTRY){
+      add(id,'desk',xL+12,yT,44,22,true,randEmpty(['note','letter']));
+      add(id,'crate',xR,yB,26,26,true,randEmpty(['ammo','note']));
+      add(id,'cabinet',xL,yB,24,28,true,randEmpty(['med','note']));
+    }
+  });
+}
+function furnitureAtPlayer(){
+  return furniture.filter(f=>!f.searched && f.searchable && dist(G.p.x,G.p.y,f.x,f.y)<Math.max(f.w,f.h)/2+28).sort((a,b)=>dist(G.p.x,G.p.y,a.x,a.y)-dist(G.p.x,G.p.y,b.x,b.y))[0]||null;
+}
+function searchFurniture(f){
+  f.searched=true;
+  const found=f.contents.length?f.contents[Math.floor(Math.random()*f.contents.length)]:null;
+  const pickUnseen = (pool) => {
+    const used = new Set((G.history || []).map(h => h.title));
+    const fresh = pool.filter(d => !used.has(d.title));
+    const src = fresh.length ? fresh : pool;
+    return src[Math.floor(Math.random() * src.length)];
+  };
+  if(found==='letter'){ const docs=[
+    {title:'Записка техника',text:'«Опять отключили питание на восточном крыле. Начальство требует не задавать вопросов. Если увидишь красный индикатор у Альфы — не трогай терминал без допуска.»'},
+    {title:'Письмо сотруднику',text:'«Я оставил запасную карту в служебном секторе. Не бери её через КПП: там камеры заменили на новые. Если тревога начнётся, уходи к Гейтам, но ворота откроются только по карте третьего уровня.»'},
+    {title:'Журнал смены',text:'«Смена закончилась, но эвакуацию снова отменили. Лифты Гейтов проверены. Внутренний проход закрыт, доступ — только Level 3.»'},
+    {title:'Черновик анонимки',text:'«Они не запускают сирену вовремя, потому что так удобнее списать всё на "человеческий фактор". Если кто-то найдёт это — не верьте отчёту за вторник. В отчёте нет ни слова про восточный шлюз.»'},
+    {title:'Рапорт дежурного',text:'«Сотрудник КПП второй день отказывается подписывать акт о работоспособности C.A.S.S.I.E. Говорит, система фиксирует выстрелы в пустых коридорах. Заменить на следующей смене.»'},
+    {title:'Сорванное объявление',text:'«ВНИМАНИЕ! Разговоры о "протоколе самоликвидации" приравниваются к нарушению режима. Никакой боеголовки в восточном крыле центрального коридора нет. Всем вернуться на посты.»'},
+    {title:'Обрывок блокнота (№4)',text:'«ОН НЕ ЕДЕТ ВВЕРХ. ЛИФТ ТОЛЬКО ДЕЛАЕТ ВИД. КОГДА ГАСНЕТ СВЕТ, Я ВИЖУ СТРЕЛКИ НА ПЛИТКЕ. ДВЕ КЛЕТКИ. НЕ ТРИ. НЕ СЧИТАЙ ВТОРУЮ.»'},
+    {title:'Запись с диктофона',text:'«Если вдруг передумаешь спасать комплекс — дверь к "Альфе" в самом конце центрального коридора, красная табличка L2. Дальше сам решай, нажимать ли.»'},
+    {title:'Секретная сводка (копия)',text:'«Повторный инструктаж: карты Level 3 находятся в обороте сектора повышенного доступа (серверная, электролаборатория, оружейная). Передача без подписи запрещена.»'},
+    {title:'Угроза на бланке',text:'«Руководство знает, кто оставил щиток без пломбы. Мы не собираемся платить за ваши игры с главным рубильником. Ещё одно отключение — и доступ закроют всем.»'},
+    {title:'Шепчущая стена',text:'«Камеры моргают по очереди. Раз — левая. Два — правая. Три — та, которой здесь вчера не было. Не смотри на зелёный огонёк дольше шести секунд.»'},
+    {title:'Опись оружейной',text:'«По приказу начальника смены оружейная опечатана на допуск Level 2. Внутри оставлены MP-5 с запасом магазинов и бронежилет 3-го класса. Не теряйте ключ-карту.»'},
+    {title:'Инструкция по лифтам Гейтов',text:'«Внимание! Не уходите из зоны площадки лифта во время подъёма. Если покинуть периметр погрузки, автоматика немедленно сбрасывает цикл эвакуации.»'},
+    {title:'Неподтверждённый слух',text:'«Говорят, ворота Gate B можно открыть старой картой Level 2, если дёрнуть щиток два раза. Сам не проверял — может, просто байка для новичков.»'},
+    {title:'Отчёт об исчезновении',text:'«Инженер Соколов ушёл в электрощитовую восстанавливать свет двенадцать минут назад. Свет не включился. На полу у щитка нашли только его разводной ключ.»'},
+    {title:'Голос в вентиляции',text:'«Мы слышали шаги ЗА закрытыми воротами Gate A. До тревоги. До вызова Epsilon-11. Там кто-то стучал по стеклу лифта изнутри и просил не нажимать кнопку.»'}
+  ];
+    const doc=pickUnseen(docs); G.history.push({type:'document',title:doc.title,text:doc.text,at:Math.floor(now)}); msg('Найден документ: '+doc.title+' · добавлен в историю', '#a8dfff',5);
+  } else if(found==='ammo'){G.items.push({kind:'ammo',...safeItemPoint(f.room),taken:false});msg('В мебели найдены патроны.','#ffe08a',3);}
+  else if(found==='med'){G.items.push({kind:'med',...safeItemPoint(f.room),taken:false});msg('В мебели найдена аптечка.','#7dffa0',3);}
+  else if(found==='note'){ const notes=[
+    {title:'Техническая заметка',text:'Проверка шкафов и оборудования завершена. При аварии следуйте указателям к Гейтам A/B. Для открытия внешних ворот нужна карта Level 3.'},
+    {title:'Клочок бумаги',text:'«Кто снова утащил кружку из комнаты отдыха? Верните до пятницы, иначе я отключу кофемашину вместе с вашим сектором.»'},
+    {title:'Памятка по «Альфе»',text:'Вход к боеголовке «Альфа» расположен в восточном торце центрального коридора (дверь Level 2). Не путать с обходным восточным коридором.'},
+    {title:'Злой комментарий',text:'«Отличный план: запереть всех внизу, выдать одну карту на этаж и назвать это "процедурой безопасности". Гении.»'},
+    {title:'Бред без подписи',text:'«3-3-3-2-1-0. Если перевернуть карту, на обратной стороне лицо. Оно недовольно, что мы всё ещё ходим по полу. Пол — не для нас.»'},
+    {title:'Список на смену',text:'Купить: батарейки, изоленту, два маркера (красный и чёрный). Проверить, не протекает ли труба в техблоке. (Зачёркнуто: "узнать, что за дверью Gate B".)'},
+    {title:'Записка уборщика',text:'«Опять натоптали в серверной. Мне без разницы, тревога у вас или МОГ — бахилы на входе лежат для всех.»'},
+    {title:'Предупреждение',text:'Не держите кнопку действия на каждом шкафу подряд, если рядом охрана. Шум в коридоре слышат дальше, чем кажется.'},
+    {title:'Рваный лист',text:'«Они сказали, что эвакуация займёт три секунды. Наверное, имели в виду, сколько секунд мы будем смотреть на закрытые ворота без L3.»'},
+    {title:'Счёт на стене',text:'«I II III IV V VI... сбился. Когда C.A.S.S.I.E. доходит до 100%, лампочки смеются. Выключи свет. Нет, не выключай. Я не помню.»'},
+    {title:'Объявление о потерях',text:'Потеряна синяя папка с маршрутами патрулей. Нашедшему просьба вернуть в архив. Вознаграждение: возможность не идти в ночную смену.'},
+    {title:'Подсказка по эвакуации',text:'Если открыл ворота Gate A/B и вызвал лифт — стой внутри зелёной зоны до конца отсчёта. Убежишь в коридор — лифт сбросит посадку.'},
+    {title:'Заметка о снаряжении',text:'Оружейная держится строго на L2. Если собираешься ввязываться в бой с Epsilon-11 — сначала загляни туда за бронежилетом и MP-5.'},
+    {title:'Сбивчивая записка',text:'«Не верь табличкам: Gate A ведёт вниз, а не на поверхность. Хотя нет, это было в старом корпусе... или в этом?»'},
+    {title:'Дрожь на бумаге',text:'«Охрана не открывает L3. Значит, за этой дверью они сами боятся того, что там стоит. Но МОГ заходит спокойно. Зачем им это?»'},
+    {title:'Служебная памятка (щиток)',text:'Если свет вырубили, инженеры всё равно пойдут в электрощитовую и включат его обратно. Не рассчитывай на темноту слишком долго.'}
+  ];
+    const nt=pickUnseen(notes); G.history.push({type:'note',title:nt.title,text:nt.text,at:Math.floor(now)}); msg('Найдена записка: '+nt.title+' · сохранена в истории', '#a8dfff',4);
+  }
+  else if (found && found.startsWith('card')) {
+    const lv = Number(found.slice(4));
+    const P = G.p;
+    const held = heldCardLevel(P);
+    if (lv > held){
+      for (let k = 1; k < P.cards.length; k++) P.cards[k] = 0;
+      P.cards[lv] = 1;
+      P.key = true;
+      msg('Получена ключ-карта Level ' + lv + '. Она заменяет только карту более низкого уровня.', '#8dffb0', 5);
+    } else {
+      msg('Найдена карта Level ' + lv + ', но у вас уже есть Level ' + held + '. Высшая карта сохранена.', '#8dffb0', 4);
+    }
+  } else msg('Ничего полезного.','#c5cbd4',2);
+}
+
+function newGame(){
+  buildMap();
+  now = 0;
+  const scenarioPool = START_SCENARIOS.map((v, i) => ({ v, i })).filter(x => x.i !== lastStartScenario && validStartScenario(x.v));
+  // Если конкретный сценарий не проходит графовую проверку, он исключён; запасной старт — первый валидный.
+  if (!scenarioPool.length) START_SCENARIOS.forEach((v,i)=>{ if(validStartScenario(v)) scenarioPool.push({v,i}); });
+  if (!scenarioPool.length) throw new Error('AZ-5: карта не имеет безопасного проходимого старта');
+  const chosen = scenarioPool[Math.floor(Math.random() * scenarioPool.length)];
+  const scenario = chosen.v; lastStartScenario = chosen.i;
+  const start = { x: scenario.x, y: scenario.y };
+  G = {
+    startScenario: scenario.name, spawnRoom: scenario.room,
+    p: { x: start.x, y: start.y, r: 10, hp: CFG.PLAYER_HP, armor: 0, ang: scenario.ang,
+         weapons: ['pistol'], activeWeapon: 'pistol', magByW: { pistol: CFG.MAG, mp5: CFG.MP5_MAG },
+         mag: CFG.MAG, reserve: CFG.RESERVE, spawnGrace: 8, moving: false,
+         reload: 0, cd: 0, key: false, cards: [0, 0, 0, 0], medkits: 0, adrenaline: 0, adrUseT: 0, adrActiveT: 0, dead: false, hurt: 0, lastShot: -99, step: 0, room: scenario.room, alphaT: 0, escapeT: 0, room0: scenario.room },
+    guards: [], scientists: [], engineers: [], eps: [], squads: [], cams: [], bodies: [], items: [], tracers: [], msgs: [], history: [], historyOpen:false, flashlight:false, powerOut:false, breakers:[],
+    alarm: false, alarmSrc: '', alarmRoom: 0, mogaT: -1, moga: false, intercomBusy: false,
+    reinfRolled: false, reinfT: -1, heavy: false, epsTotal: 0, epsDead: 0, kills: 0,
+    bodyReports: 0, assaultReports: 0, sightReports: 0, lastAssaultShot: -99,
+    cas: { ev: 0, lastRoom: -1, lastT: -99, lastPos: null, lastShotEvidence: -99 },
+    contact: false, end: null, endT: 0, t0: 0, evac: null, escapeGate: null,
+    alphaActive: false, alphaDefused: false, alphaTimeLeft: 120.0, alphaLastTick: 0,
+    deadHand: { active: false, timeLeft: 90.0, done: false, lastSirenT: 0 },
+    steril: { timeLeft: CFG.STERIL_START, active: false, gasOn: false, announced: new Set(), lastCountdown: -1 },
+    paused: false, startedAt: Date.now(), endedAt: null,
+    coinsAwarded: false,
+    stats: { shotsFired: 0, ammoCollected: 0, medsCollected: 0, adrCollected: 0, hpLost: 0, killsByKind: { guard: 0, eps: 0, scientist: 0, engineer: 0 } }
+  };
+  makeFurniture();
+const pr = ROOMS[ROOM.POWER];
+G.breakers = [];
+{
+  const wanted = 2 + Math.floor(Math.random() * 4); // 2..5 рубильников
+  let tries = 0;
+  while (G.breakers.length < wanted && tries < 400){
+    tries++;
+    const bx = (pr.x + 1 + Math.random() * Math.max(0.1, pr.w - 2)) * T;
+    const by = (pr.y + 1 + Math.random() * Math.max(0.1, pr.h - 2)) * T;
+    if (!walkable(bx, by)) continue;
+    if (furniture.some(f => Math.abs(f.x - bx) < f.w/2 + 16 && Math.abs(f.y - by) < f.h/2 + 16)) continue;
+    if (G.breakers.some(b => dist(b.x, b.y, bx, by) < 44)) continue;
+    if (Math.abs(bx - POWER_PANEL.x) < 80 && Math.abs(by - POWER_PANEL.y) < 40) continue; // не залезаем на щиток
+    G.breakers.push({ x: bx, y: by, on: true, id: G.breakers.length + 1, required: false });
+  }
+  if (!G.breakers.length) G.breakers.push({ x: pr.cx, y: pr.cy, on: true, id: 1, required: false });
+
+  // Случайное непустое подмножество "главных" рубильников (1..N).
+  // Питание уходит только когда все главные OFF и все резервные ON.
+  // Набор и количество главных — разные каждый забег.
+  const n = G.breakers.length;
+  const reqCount = 1 + Math.floor(Math.random() * n);
+  const idxs = G.breakers.map((_, i) => i);
+  for (let i = idxs.length - 1; i > 0; i--){ const j = Math.floor(Math.random() * (i + 1)); [idxs[i], idxs[j]] = [idxs[j], idxs[i]]; }
+  idxs.slice(0, reqCount).forEach(i => { G.breakers[i].required = true; });
+}
+  /* Охрана распределяется заново в каждом забеге. Стартовая комната и её
+     непосредственные соседи временно исключены, чтобы не было мгновенного контакта. */
+  const protectedStartRooms = new Set([scenario.room, ...Array.from(adj[scenario.room] || [])]);
+  const guardBufferRooms = new Set(protectedStartRooms);
+  protectedStartRooms.forEach(rid => (adj[rid] || []).forEach(n => guardBufferRooms.add(n)));
+  const patrolRooms = ROOMS.map((_, i) => i).filter(i => !SAFE_START_ROOMS.has(i) && !guardBufferRooms.has(i) && !GATE_ROOM_IDS.has(i) && i !== ROOM.ALPHA && i !== ROOM.VERT);
+  for (let i = patrolRooms.length - 1; i > 0; i--){ const j = Math.floor(Math.random() * (i + 1)); [patrolRooms[i], patrolRooms[j]] = [patrolRooms[j], patrolRooms[i]]; }
+  const guardCount = Math.floor(rnd(CFG.GUARD_COUNT_MIN, CFG.GUARD_COUNT_MAX + 1));
+  for (let i = 0; i < guardCount; i++){
+    const rid = patrolRooms[i % patrolRooms.length], pos = randPointInRoom(rid);
+    const a = randPointInRoom(rid), b = randPointInRoom(rid);
+    G.guards.push(mkGuard(pos.x, pos.y, [a, b]));
+  }
+  /* Учёные и инженеры: спавнятся и патрулируют только в помещениях с доступом L0–L1. */
+  const civAllowed = [...reachableRooms(scenario.room, 1)].filter(i => !GATE_ROOM_IDS.has(i) && i !== ROOM.ALPHA && i !== ROOM.VERT && !CORRIDOR_ROOMS.has(i) && ROOMS[i].w >= 4 && ROOMS[i].h >= 4);
+  const sciPrefer = civAllowed.filter(i => [ROOM.LAB, ROOM.MED, ROOM.OFFICE, ROOM.STAFF_ARCHIVE, ROOM.STAFF, ROOM.REST].includes(i));
+  const engPrefer = civAllowed.filter(i => [ROOM.POWER, ROOM.TECH, ROOM.WORKSHOP, ROOM.STORE, ROOM.LOADING, ROOM.CHECK].includes(i));
+  const sciPool = sciPrefer.length ? sciPrefer : (civAllowed.length ? civAllowed : [scenario.room]);
+  const engPool = engPrefer.length ? engPrefer : (civAllowed.length ? civAllowed : [scenario.room]);
+  const sciCount = Math.floor(rnd(CFG.SCIENTIST_COUNT_MIN, CFG.SCIENTIST_COUNT_MAX + 1));
+  for (let i = 0; i < sciCount; i++){
+    const rid = sciPool[i % sciPool.length];
+    const r2 = sciPool[(i + 1) % sciPool.length];
+    const pos = randPointInRoom(rid);
+    G.scientists.push(mkScientist(pos.x, pos.y, [randPointInRoom(rid), randPointInRoom(r2)]));
+  }
+  const engCount = Math.floor(rnd(CFG.ENGINEER_COUNT_MIN, CFG.ENGINEER_COUNT_MAX + 1));
+  for (let i = 0; i < engCount; i++){
+    const rid = engPool[i % engPool.length];
+    const r2 = engPool[(i + 1) % engPool.length];
+    const pos = randPointInRoom(rid);
+    G.engineers.push(mkEngineer(pos.x, pos.y, [randPointInRoom(rid), randPointInRoom(r2)]));
+  }
+  /* Камеры стоят в случайных точках обычных помещений и имеют разный сектор обзора. */
+  ROOMS.forEach((r, i) => {
+    if (SAFE_START_ROOMS.has(i) || protectedStartRooms.has(i) || GATE_ROOM_IDS.has(i)) return;
+    const pos = randPointInRoom(i), dir = rnd(0, TAU);
+    G.cams.push({ x: pos.x, y: pos.y, room: i, dir, cur: dir, sweep: rnd(0, 6), range: rnd(230, 330), fov: rnd(Math.PI * 0.48, Math.PI * 0.76),
+                  hearT: 0, hearAng: 0, glass: false, hp: 30, dead: false, sees: false, lastShotSeen: -99 });
+  });
+  G.cams.forEach(c => c.cur = c.dir);
+  const nGlass = Math.max(1, Math.round(G.cams.length * rnd(CFG.GLASS_CAM_SHARE[0], CFG.GLASS_CAM_SHARE[1])));
+  for (let i = 0; i < nGlass; i++) G.cams[Math.floor(Math.random() * G.cams.length)].glass = true;
+  /* Предметы распределяются случайно по подходящим помещениям. Ключ всегда один. */
+  const putItem = (kind, rooms) => {
+    const candidates = rooms.filter(rid => !protectedStartRooms.has(rid));
+    const pool = candidates.length ? candidates : rooms;
+    const rid = pool[Math.floor(Math.random() * pool.length)], pos = randPointInRoom(rid);
+    G.items.push({ kind, x: pos.x, y: pos.y, taken: false });
+  };
+  placeProgressionCards(scenario.room);
+  // Гарантированный дополнительный источник карты Level 3 в L2-доступном секторе повышенной безопасности
+  // (не меняет спавн ящиков и базовую логику карт DeepSeek, но исключает ситуацию без найденной L3).
+  const guaranteedL3Rooms = [ROOM.SERVER, ROOM.ELEC_LAB, ROOM.ARMORY, ROOM.ALPHA].filter(rid => ROOMS[rid]);
+  const l3Room = guaranteedL3Rooms[Math.floor(Math.random() * guaranteedL3Rooms.length)];
+  const l3Pos = safeItemPoint(l3Room);
+  G.items.push({ kind: 'card3', x: l3Pos.x, y: l3Pos.y, taken: false, guaranteedL3: true });
+  // Снаряжение в Оружейной (доступ строго Level 2): MP-5, бронежилет и дополнительные патроны
+  G.items.push({ kind: 'mp5', ...safeItemPoint(ROOM.ARMORY), taken: false });
+  G.items.push({ kind: 'armor', ...safeItemPoint(ROOM.ARMORY), taken: false });
+  for (let i = 0; i < 3; i++) G.items.push({ kind: 'ammo', ...safeItemPoint(ROOM.ARMORY), taken: false });
+  const lootRooms = [ROOM.CHECK, ROOM.LAB, ROOM.SERVER, ROOM.STORE, ROOM.ARMORY, ROOM.MED, ROOM.TECH, ROOM.POWER, ROOM.ARCHIVE, ROOM.LOADING, ROOM.STAFF_ARCHIVE, ROOM.WORKSHOP];
+  const ammoCount = Math.floor(rnd(4, 7)), medCount = Math.floor(rnd(2, 4));
+  for (let i = 0; i < ammoCount; i++) putItem('ammo', lootRooms);
+  for (let i = 0; i < medCount; i++) putItem('med', [ROOM.MED, ROOM.STAFF, ROOM.REST, ROOM.ARCHIVE, ROOM.STAFF_ARCHIVE]);
+  // Шанс на спавн адреналина в медблоке, комнате персонала и оружейной
+  [ROOM.MED, ROOM.STAFF, ROOM.ARMORY].forEach(rid => {
+    if (ROOMS[rid] && Math.random() < CFG.ADR_SPAWN_CHANCE){
+      G.items.push({ kind: 'adrenaline', ...safeItemPoint(rid), taken: false });
+    }
+  });
+  msg('Стартовый сценарий: ' + scenario.name + '. Найдите путь к боеголовке «Альфа».', '#9fd0ff', 7);
+}
+
+function mkGuard(x, y, route){
+  return { kind: 'guard', x, y, r: 11, hp: CFG.GUARDS_HP, maxHp: CFG.GUARDS_HP, ang: rnd(0, TAU),
+    state: 'patrol', route, ri: 0, wait: rnd(0, 2.5), path: [], pathT: 0, goal: null, tgt: null, cd: 0, react: 0, reportT: 0,
+    vision: CFG.GUARD_VISION, fov: CFG.GUARD_FOV, speed: 62, runSp: 105, dmg: CFG.GUARD_DAMAGE, spread: CFG.GUARD_SPREAD, hold: 205, dead: false, seenT: -99,
+    lastSeen: null, searchT: 0, itT: 0, hearBonus: 0, room: roomOf(x, y), look: 0, closingDoors: [], doorCooldown: {}, maxDoorReq: 2 };
+}
+function mkScientist(x, y, route){
+  const weapons = ['планшет', 'нож', 'ножницы'];
+  const meleeWeapon = weapons[Math.floor(Math.random() * weapons.length)];
+  const dmgMap = { 'планшет': 5, 'ножницы': 7, 'нож': 9 };
+  return { kind: 'scientist', x, y, r: 10, hp: 40, maxHp: 40, ang: rnd(0, TAU),
+    state: 'patrol', route, ri: 0, wait: rnd(0.5, 2.5), path: [], pathT: 0, goal: null, cd: 0, react: 0,
+    vision: 205, fov: 1.55, speed: 54, runSp: 86, dmg: dmgMap[meleeWeapon] || 6, meleeWeapon,
+    brave: Math.random() < 0.45, dead: false, hurt: 0, seenT: -99, lastSeen: null, room: roomOf(x, y),
+    closingDoors: [], doorCooldown: {}, maxDoorReq: 1, warnedShot: -99 };
+}
+function mkEngineer(x, y, route){
+  const weapons = ['ножницы', 'нож', 'разводной ключ'];
+  const meleeWeapon = weapons[Math.floor(Math.random() * weapons.length)];
+  const dmgMap = { 'ножницы': 7, 'нож': 9, 'разводной ключ': 11 };
+  return { kind: 'engineer', x, y, r: 10, hp: 50, maxHp: 50, ang: rnd(0, TAU),
+    state: 'patrol', route, ri: 0, wait: rnd(0.5, 2.5), path: [], pathT: 0, goal: null, cd: 0, react: 0,
+    vision: 205, fov: 1.55, speed: 58, runSp: 92, dmg: dmgMap[meleeWeapon] || 8, meleeWeapon,
+    brave: Math.random() < 0.50, dead: false, hurt: 0, seenT: -99, lastSeen: null, room: roomOf(x, y),
+    closingDoors: [], doorCooldown: {}, maxDoorReq: 1, warnedShot: -99 };
+}
+function mkEps(x, y, sq){
+  const hv = G.heavy ? 1 : 0;
+  return { kind: 'eps', x, y, r: 11, hp: CFG.EPS_HP + hv * 40, maxHp: CFG.EPS_HP + hv * 40, ang: rnd(0, TAU), sq,
+    state: 'hunt', path: [], pathT: 0, goal: null, cd: 0, react: 0, vision: 380, fov: 2.1, speed: 105, runSp: 125,
+    dmg: 6 + hv * 2, spread: 0.06, hold: 215, dead: false, seenT: -99, lastSeen: null, searchT: 0, hearBonus: 1,
+    room: roomOf(x, y), off: { x: rnd(-26, 26), y: rnd(-26, 26) }, look: 0, closingDoors: [], doorCooldown: {}, maxDoorReq: 99 };
+}
+
+function msg(txt, col, ttl){ G.msgs.push({ txt, col: col || '#fff', t: now, ttl: ttl || 5 }); if (G.msgs.length > 5) G.msgs.shift(); }
+
+/* ─────────────────────────────────────────────────────────────
+   ШУМ / РАЦИЯ / ИНТЕРКОМ / C.A.S.S.I.E.
+   ───────────────────────────────────────────────────────────── */
+function allNpc(){ return G.guards.concat(G.eps, G.scientists || [], G.engineers || []); }
+function isCivilian(e){ return e && (e.kind === 'scientist' || e.kind === 'engineer'); }
+
+/* hops — на сколько комнат слышно. Слышимость даёт ПРИБЛИЗИТЕЛЬНУЮ комнату, не координаты. */
+function emitNoise(x, y, hops){
+  const sr = roomOf(x, y); if (sr < 0) return;
+  allNpc().forEach(e => {
+    if (e.dead || isCivilian(e)) return;
+    if (e.kind === 'eps' && !G.moga) return;
+    const d = hopsM[sr][e.room];
+    if (d > hops + (e.hearBonus || 0)) return;
+    if (e.state === 'combat' || e.state === 'intercom') return;
+    if (e.kind === 'eps') e.sq.hear(sr);
+    else {
+      e.state = 'investigate'; e.wait = 0; e.path = []; e.goal = null;
+      const jx = x + rnd(-70, 70), jy = y + rnd(-70, 70);
+      e.tgt = d === 0 && walkable(jx, jy) ? { x: jx, y: jy } : randPointInRoom(sr);
+    }
+  });
+  G.cams.forEach(c => { if (!c.dead && hopsM[sr][c.room] === 0){ c.hearAng = Math.atan2(y - c.y, x - c.x); c.hearT = 3; } });
+}
+
+/* Рация: общий канал живых участников. Epsilon подключается только после прибытия. */
+function radio(from, room, kind){
+  if (kind === 'saw') msg('📻 «Нарушитель! ' + ROOMS[room].n + '!»', '#8fd0ff', 3.5);
+  else if (kind === 'body') msg('📻 «Нашли тело! ' + ROOMS[room].n + '!»', '#8fd0ff', 3.5);
+  else if (kind === 'down') msg('📻 «Потери!»', '#8fd0ff', 2.5);
+  G.guards.forEach(g => {
+    if (g === from || g.dead || g.state === 'combat' || g.state === 'intercom') return;
+    g.state = 'investigate'; g.tgt = randPointInRoom(room); g.wait = 0; g.path = []; g.goal = null;
+  });
+  if (G.moga) G.squads.forEach(sq => sq.hear(room));
+  // Обычное сообщение по рации не вызывает общую тревогу. Интерком нужен
+  // только после нескольких подтверждённых эпизодов или прямого нападения.
+  if (kind === 'assault' && G.lastAssaultShot !== G.p.lastShot){ G.assaultReports++; G.lastAssaultShot = G.p.lastShot; }
+  if (kind === 'saw') G.sightReports++;
+  if (G.bodyReports >= 2 || G.assaultReports >= 2 || G.sightReports >= 3) assignIntercom(from);
+}
+function assignIntercom(from){
+  if (G.alarm || G.intercomBusy || G.powerOut) return;
+  let best = null, bd = 1e9;
+  G.guards.forEach(g => {
+    if (g.dead || g === from && from.state === 'combat' || g.state === 'combat') return;
+    const d = dist(g.x, g.y, INTERCOM.x, INTERCOM.y); if (d < bd){ bd = d; best = g; }
+  });
+  if (best && Math.random() < 0.65){ best.state = 'intercom'; best.itT = 0; best.path = []; best.goal = null; G.intercomBusy = true; msg('Охранник направляется к интеркому. На посту он передаст тревогу.', '#ffd27a', 4); }
+}
+
+function raiseAlarm(src){
+  if (G.alarm) return;
+  if (src === 'intercom' && G.powerOut){
+    G.intercomBusy = false;
+    msg('Интерком обесточен — охрана не смогла вызвать тревогу.', '#8dffb0', 3.5);
+    return;
+  }
+  G.alarm = true; G.alarmSrc = src; G.alarmRoom = (now - G.cas.lastT < 15 && G.cas.lastRoom >= 0) ? G.cas.lastRoom : G.p.room;
+  G.mogaT = CFG.MOGA_DELAY;
+  sfx.alarm();
+  if (src === 'cassie') msg('C.A.S.S.I.E.: «Обнаружена угроза. Объявлена общая тревога.»', '#ff9a5a', 7);
+  else msg('ИНТЕРКОМ: «Внимание всему персоналу! В комплексе нарушитель!»', '#ff9a5a', 7);
+  msg('Подразделение Epsilon-11 вызвано.', '#ff6a6a', 6);
+  G.guards.forEach(g => { if (!g.dead && g.state !== 'combat'){ g.state = 'investigate'; g.tgt = randPointInRoom(G.alarmRoom); g.wait = 0; g.path = []; g.goal = null; } });
+}
+
+function spawnSquad(heavy){
+  G.heavy = G.heavy || !!heavy;
+  const sq = {
+    members: [], goal: null, visited: new Set(), lastKnown: null, lastKnownT: -99,
+    spot(P){ this.lastKnown = { x: P.x, y: P.y }; this.lastKnownT = now; this.goal = { x: P.x, y: P.y }; },
+    hear(r){ if (now - this.lastKnownT < 5) return; this.goal = randPointInRoom(r); },
+    leader(){ return this.members.find(m => !m.dead); },
+    advance(room){
+      this.visited.add(room);
+      if (G.cas.lastT > now - 5 && G.cas.lastRoom >= 0){ this.goal = randPointInRoom(G.cas.lastRoom); return; }   // запрос камер у C.A.S.S.I.E.
+      if (now - this.lastKnownT < 8 && this.lastKnown){ this.goal = { x: this.lastKnown.x, y: this.lastKnown.y }; return; }
+      let best = -1, bd = 99;
+      ROOMS.forEach((_, i) => { if (this.visited.has(i)) return; const d = hopsM[room][i]; if (d < bd){ bd = d; best = i; } });
+      if (best < 0){ this.visited.clear(); best = (room + 1 + Math.floor(Math.random() * (ROOMS.length - 1))) % ROOMS.length; }
+      this.goal = randPointInRoom(best);
+    }
+  };
+  const prev = G.squads[0];
+  if (prev){ sq.lastKnown = prev.lastKnown; sq.lastKnownT = prev.lastKnownT; }   // новые группы получают накопленный интел
+  sq.goal = randPointInRoom(G.alarmRoom);
+  // МОГ Epsilon-11 всегда разделяется равномерно на оба лифта: по 5 бойцов в Gate A и Gate B.
+  let chosenGates = [];
+  if (gates && gates.length >= 2){
+    chosenGates = [gates[0], gates[1]];
+  } else if (gates && gates.length === 1){
+    chosenGates = [gates[0]];
+  }
+  if (chosenGates.length){
+    chosenGates.forEach(gt => {
+      if (gt.state === 'closed'){
+        gt.state = 'opening';
+      }
+    });
+    const names = chosenGates.map(gt => gt.name).join(' и ');
+    msg('Лифт ' + names + ': прибыло подразделение Epsilon-11!', '#ff7a6a', 5);
+    for (let i = 0; i < CFG.SQUAD; i++){
+      const gt = chosenGates[i % chosenGates.length];
+      const pos = { x: gt.elevator.x + rnd(-22, 22), y: gt.elevator.y + rnd(-22, 22) };
+      const e = mkEps(pos.x, pos.y, sq);
+      e.entryGate = gt;
+      e.entryRoom = gt.fromRoom;
+      e.entering = true;
+      e.entryT = 1.5 + i * 0.3;
+      sq.members.push(e); G.eps.push(e); G.epsTotal++;
+    }
+  } else {
+    const arrivalRoom = ROOM.LOADING;
+    for (let i = 0; i < CFG.SQUAD; i++){
+      const pos = randPointInRoom(arrivalRoom);
+      const e = mkEps(pos.x, pos.y, sq);
+      e.entryRoom = arrivalRoom; e.entering = true; e.entryT = 2.0 + i * 0.35;
+      sq.members.push(e); G.eps.push(e); G.epsTotal++;
+    }
+  }
+  G.squads.push(sq);
+  G.moga = true;
+}
+
+function noteContact(){ if (!G.contact){ G.contact = true; } }
+function awareness(){
+  if (G.epsDead >= 2 && G.epsDead >= G.epsTotal * 0.5 || G.reinfT >= 0 || G.squads.length > 1) return 4;
+  if (G.moga) return 3;
+  if (G.alarm) return 2;
+  if (G.contact) return 1;
+  return 0;
+}
+
+/* ─────────────────────────────────────────────────────────────
+   СТРЕЛЬБА (hitscan)
+   ───────────────────────────────────────────────────────────── */
+function gauss(){ return (Math.random() + Math.random() + Math.random() - 1.5) / 1.5; }
+
+function hitscan(sx, sy, ang, range, shooterIsPlayer, dmg){
+  const wallD = castRay(sx, sy, ang, range, false);
+  const c = Math.cos(ang), s = Math.sin(ang);
+  let bestT = wallD, victim = null;
+  const targets = [];
+  if (shooterIsPlayer){ allNpc().forEach(t => { if (!t.dead) targets.push(t); }); G.cams.forEach(cm => { if (cm.glass && !cm.dead) targets.push({ x: cm.x, y: cm.y, r: 8, cam: cm }); }); }
+  else if (!G.p.dead) targets.push(G.p);
+  targets.forEach(t => {
+    const px = t.x - sx, py = t.y - sy, along = px * c + py * s;
+    if (along < 0 || along > bestT) return;
+    if (Math.abs(px * s - py * c) <= t.r + 2){ bestT = along; victim = t; }
+  });
+  G.tracers.push({ x1: sx, y1: sy, x2: sx + c * bestT, y2: sy + s * bestT, t: now, c: shooterIsPlayer ? '#ffe9a8' : '#ff9a7a' });
+  if (victim) damage(victim, dmg, shooterIsPlayer);
+  return !!victim;
+}
+
+function damage(t, dmg, byPlayer){
+  if (t.cam){
+    t.cam.hp -= dmg;
+    if (t.cam.hp <= 0 && !t.cam.dead){ t.cam.dead = true; sfx.glass(); msg('Камера разбита.', '#cfd8e6', 2.5); }
+    return;
+  }
+  if (t === G.p){
+    let incoming = dmg;
+    if (G.p.armor > 0){
+      const reduced = Math.max(1, dmg * (1 - CFG.ARMOR_REDUCE));
+      if (G.p.armor >= reduced){
+        G.p.armor = Math.max(0, G.p.armor - reduced);
+        incoming = 0;
+        if (G.p.armor <= 0){ G.p.armor = 0; msg('Бронежилет разрушен!', '#ff9a6a', 3.5); }
+      } else {
+        const overflow = reduced - G.p.armor;
+        G.p.armor = 0;
+        incoming = overflow;
+        msg('Бронежилет разрушен!', '#ff9a6a', 3.5);
+      }
+    }
+    if (incoming > 0){
+      const prevHp = Math.max(0, G.p.hp);
+      G.p.hp -= incoming;
+      if (G.stats) G.stats.hpLost += Math.min(prevHp, incoming);
+    }
+    G.p.hurt = 0.3; sfx.hit();
+    if (G.p.hp <= 0) die();
+    return;
+  }
+  t.hp -= dmg; t.hurt = 0.25; sfx.hit();
+  if (isCivilian(t)){ noteContact(); if (t.brave && G.p && dist(t.x, t.y, G.p.x, G.p.y) < 140){ t.state = 'melee'; t.seenT = now; t.lastSeen = { x: G.p.x, y: G.p.y }; t.meleeHome = { x: t.x, y: t.y }; t.meleeT = 4.5; } if (t.hp <= 0) killNpc(t); return; }
+  if (t.state === 'intercom') G.intercomBusy = false;
+  if (t.state !== 'combat'){ t.state = 'combat'; t.react = 0.2; t.lastSeen = { x: G.p.x, y: G.p.y }; t.seenT = now; }
+  if (t.hp <= 0) killNpc(t);
+}
+
+function checkDeadHandActivation(){
+  if (!G || G.end || !G.deadHand || G.deadHand.active || G.deadHand.done) return;
+  if (!G.moga || G.epsTotal <= 0) return;
+  const allDead = G.eps.length > 0 && G.eps.every(e => e.dead);
+  const noReinfPlanned = G.reinfRolled && G.reinfT < 0;
+  if (allDead && noReinfPlanned){
+    G.deadHand.active = true;
+    G.deadHand.timeLeft = CFG.DEAD_HAND_TIME;
+    G.deadHand.done = false;
+    G.deadHand.lastSirenT = now;
+    sfx.alarm();
+    msg('C.A.S.S.I.E.: «Восстановление комплекса... ПРОВАЛЕНО! Активирован протокол — "Мёртвая Рука". Подземная часть комплекса будет уничтожена в течение... 90 секунд!»', '#ff3a3a', 10);
+  }
+}
+
+function killNpc(t){
+  t.dead = true; G.kills++;
+  if (G.stats && G.stats.killsByKind){ G.stats.killsByKind[t.kind] = (G.stats.killsByKind[t.kind] || 0) + 1; }
+  // Если NPC погиб уже за дверью, которую должен был закрыть, закрываем её если в проёме никого нет
+  if (t.closingDoors && t.closingDoors.length){
+    t.closingDoors.forEach(d => { if (d && d.open && !someoneInDoor(d)) d.open = false; });
+    t.closingDoors.length = 0;
+  }
+  G.bodies.push({ x: t.x, y: t.y, kind: t.kind, room: t.room, camSeen: false, reported: false });
+  if (t.kind === 'guard' || isCivilian(t)){
+    // Сам факт одного убийства не передаётся по рации: сначала тело должен найти NPC или камера.
+  } else {
+    G.epsDead++;
+    if (!G.reinfRolled && G.epsDead / G.epsTotal >= CFG.REINF_LOSS){
+      G.reinfRolled = true;
+      if (Math.random() < CFG.REINF_CHANCE){
+        G.reinfT = CFG.REINF_DELAY;
+        msg('Epsilon-11 запрашивают подкрепление.', '#ff6a6a', 5);
+      } else {
+        msg('Запрос подкрепления Epsilon-11: связь не установлена.', '#ff9a6a', 5);
+      }
+    }
+    checkDeadHandActivation();
+  }
+}
+function die(){ G.p.dead = true; G.end = 'lose'; G.endT = now; }
+
+/* ─────────────────────────────────────────────────────────────
+   ДВИЖЕНИЕ NPC
+   ───────────────────────────────────────────────────────────── */
+function npcCanOpenDoor(e, d){
+  if (!d || d.sterilLocked) return false;
+  if (isCivilian(e)) return d.req <= 1;
+  if (e.kind === 'guard') return d.req <= 2;
+  return true; // Epsilon-11 может открывать любые двери (включая L3)
+}
+function someoneInDoor(d){
+  const dcx = d.x * T + T / 2, dcy = d.y * T + T / 2;
+  if (G && G.p && !G.p.dead && dist(G.p.x, G.p.y, dcx, dcy) < T * 0.56 + G.p.r) return true;
+  if (!G) return false;
+  const list = allNpc();
+  for (let i = 0; i < list.length; i++){
+    const o = list[i];
+    if (o.dead) continue;
+    if (dist(o.x, o.y, dcx, dcy) < T * 0.56 + o.r) return true;
+  }
+  return false;
+}
+function updateNpcClosingDoors(e){
+  if (!e.closingDoors || !e.closingDoors.length) return;
+  for (let i = e.closingDoors.length - 1; i >= 0; i--){
+    const d = e.closingDoors[i];
+    if (!d.open){ e.closingDoors.splice(i, 1); continue; }
+    const dcx = d.x * T + T / 2, dcy = d.y * T + T / 2;
+    if (dist(e.x, e.y, dcx, dcy) > T * 0.65 + e.r){
+      if (!someoneInDoor(d)){
+        d.open = false;
+        if (!e.doorCooldown) e.doorCooldown = {};
+        e.doorCooldown[d.id] = now + 1.2;
+        e.closingDoors.splice(i, 1);
+      }
+    }
+  }
+}
+function handleNpcDoorsAt(e, x, y){
+  const x0 = Math.floor((x - e.r) / T), x1 = Math.floor((x + e.r) / T);
+  const y0 = Math.floor((y - e.r) / T), y1 = Math.floor((y + e.r) / T);
+  let blockedByAccess = false;
+  for (let ty = y0; ty <= y1; ty++){
+    for (let tx = x0; tx <= x1; tx++){
+      if (tx < 0 || ty < 0 || tx >= MW || ty >= MH) continue;
+      const d = doorMap[ty * MW + tx];
+      if (!d) continue;
+      if (!d.open){
+        if (!npcCanOpenDoor(e, d)){ blockedByAccess = true; continue; }
+        if (e.doorCooldown && e.doorCooldown[d.id] > now){ blockedByAccess = true; continue; }
+        d.open = true;
+      }
+      if (e.closingDoors && !e.closingDoors.includes(d)) e.closingDoors.push(d);
+    }
+  }
+  return !blockedByAccess;
+}
+function resolveEntityCollisions(){
+  if (!G || !G.p) return;
+  const ents = [];
+  if (!G.p.dead) ents.push({ e: G.p, pl: true });
+  const npcs = allNpc();
+  for (let i = 0; i < npcs.length; i++){
+    if (!npcs[i].dead) ents.push({ e: npcs[i], pl: false });
+  }
+  const pushSafely = (obj, dx, dy) => {
+    const nx = obj.e.x + dx;
+    if (!blocked(nx, obj.e.y, obj.e.r, obj.pl)) obj.e.x = nx;
+    const ny = obj.e.y + dy;
+    if (!blocked(obj.e.x, ny, obj.e.r, obj.pl)) obj.e.y = ny;
+  };
+  for (let iter = 0; iter < 2; iter++){
+    for (let i = 0; i < ents.length; i++){
+      const A = ents[i];
+      for (let j = i + 1; j < ents.length; j++){
+        const B = ents[j];
+        let dx = B.e.x - A.e.x;
+        let dy = B.e.y - A.e.y;
+        let d = Math.hypot(dx, dy);
+        const minD = (A.e.r || 10) + (B.e.r || 10) + 2;
+        if (d < minD){
+          if (d < 0.001){
+            const a = ((i * 7 + j * 13) % 16) * (TAU / 16);
+            dx = Math.cos(a); dy = Math.sin(a); d = 1;
+          } else {
+            dx /= d; dy /= d;
+          }
+          const overlap = (minD - d) * 0.5;
+          // Если два NPC встретились в дверном проёме — добавляем боковой шаг, чтобы они разошлись, а не упёрлись лбом
+          let sx = 0, sy = 0;
+          if (!A.pl && !B.pl){
+            const mx = (A.e.x + B.e.x) * 0.5, my = (A.e.y + B.e.y) * 0.5;
+            const ti = Math.floor(my / T) * MW + Math.floor(mx / T);
+            if (doorMap[ti]){
+              sx = -dy * 2.5;
+              sy = dx * 2.5;
+            }
+          }
+          pushSafely(A, -dx * overlap - sx, -dy * overlap - sy);
+          pushSafely(B, dx * overlap + sx, dy * overlap + sy);
+        }
+      }
+    }
+  }
+}
+function moveEnt(e, vx, vy, pl){
+  const nx = e.x + vx;
+  const okX = pl ? true : handleNpcDoorsAt(e, nx, e.y);
+  if (okX && !blocked(nx, e.y, e.r, pl)) e.x = nx;
+  const ny = e.y + vy;
+  const okY = pl ? true : handleNpcDoorsAt(e, e.x, ny);
+  if (okY && !blocked(e.x, ny, e.r, pl)) e.y = ny;
+}
+function turnTo(e, a, dt, k){ e.ang += angDiff(e.ang, a) * Math.min(1, dt * (k || 8)); }
+
+function moveTo(e, gx, gy, dt, sp){
+  e.pathT -= dt;
+  if (!e.goal || dist(e.goal.x, e.goal.y, gx, gy) > 24 || e.pathT <= 0){
+    e.goal = { x: gx, y: gy }; e.path = findPath(e.x, e.y, gx, gy, e.maxDoorReq !== undefined ? e.maxDoorReq : 99); e.pathT = 0.8;
+  }
+  while (e.path.length > 1 && los(e.x, e.y, e.path[1].x, e.path[1].y)) e.path.shift();
+  const p = e.path[0];
+  if (!p) return dist(e.x, e.y, gx, gy) < 26;
+  const d = dist(e.x, e.y, p.x, p.y);
+  if (d < 6){ e.path.shift(); return e.path.length === 0 && dist(e.x, e.y, gx, gy) < 26; }
+  // Защита от застревания двух NPC друг в друге в узких дверях
+  const prevX = e.x, prevY = e.y;
+  if (e.yieldT > 0){
+    e.yieldT -= dt;
+    const ya = e.yieldAng || 0;
+    moveEnt(e, Math.cos(ya) * sp * 0.75 * dt, Math.sin(ya) * sp * 0.75 * dt, false);
+    return false;
+  }
+  const a = Math.atan2(p.y - e.y, p.x - e.x);
+  moveEnt(e, Math.cos(a) * sp * dt, Math.sin(a) * sp * dt, false);
+  if (dist(e.x, e.y, prevX, prevY) < sp * dt * 0.18){
+    e.stuckT = (e.stuckT || 0) + dt;
+    if (e.stuckT > 0.65){
+      e.stuckT = 0;
+      const side = ((Math.floor(e.x + e.y) & 1) ? 1 : -1) * (Math.PI / 2);
+      e.yieldAng = a + side;
+      e.yieldT = 0.45;
+      e.goal = null;
+      e.path = [];
+      // На патруле можно спокойно сменить точку маршрута, чтобы не тереться в одной двери
+      if (e.state === 'patrol' && e.route && e.route.length > 1){
+        e.ri = (e.ri + 1) % e.route.length;
+      }
+    }
+  } else {
+    e.stuckT = 0;
+  }
+  turnTo(e, a, dt);
+  return e.path.length === 1 && dist(e.x, e.y, gx, gy) < 14;
+}
+
+function canSee(e, tx, ty){
+  const d = dist(e.x, e.y, tx, ty);
+  if (d > e.vision) return false;
+  if (d > 26 && Math.abs(angDiff(e.ang, Math.atan2(ty - e.y, tx - e.x))) > e.fov / 2) return false;
+  return los(e.x, e.y, tx, ty);
+}
+
+function npcShoot(e, d){
+  e.cd = e.kind === 'eps' ? 0.68 : CFG.GUARD_FIRE_CD;
+  const a = Math.atan2(G.p.y - e.y, G.p.x - e.x) + gauss() * (e.spread + d * 0.00022);
+  hitscan(e.x, e.y, a, 520, false, e.dmg);
+  sfx.far(); emitNoise(e.x, e.y, 1);
+}
+
+function civilianUpdate(e, dt){
+  if (e.dead) return;
+  const P = G.p;
+  e.room = roomOf(e.x, e.y);
+  e.cd = Math.max(0, e.cd - dt);
+  e.hurt = Math.max(0, (e.hurt || 0) - dt);
+  updateNpcClosingDoors(e);
+
+  const dangerous = awareness() >= 1 || G.alarm;
+  const d = dist(e.x, e.y, P.x, P.y);
+  const sees = !P.dead && P.spawnGrace <= 0 && canSee(e, P.x, P.y);
+
+  // Ситуативная ближняя самооборона: ТОЛЬКО при опасном игроке, на короткой дистанции и без погони через карту
+  if (dangerous && sees && e.brave && d < 125 && e.state !== 'melee'){
+    e.state = 'melee';
+    e.seenT = now;
+    e.lastSeen = { x: P.x, y: P.y };
+    e.meleeHome = { x: e.x, y: e.y };
+    e.meleeT = 4.5;
+  }
+  if (e.state === 'melee'){
+    e.meleeT = (e.meleeT || 0) - dt;
+    const fromHome = e.meleeHome ? dist(e.x, e.y, e.meleeHome.x, e.meleeHome.y) : 0;
+    const lostTarget = !sees && (now - e.seenT > 1.5);
+    if (!dangerous || P.dead || e.meleeT <= 0 || d > 155 || fromHome > 180 || lostTarget){
+      e.state = 'patrol';
+      e.goal = null;
+      e.meleeHome = null;
+      e.meleeT = 0;
+      e.wait = 1.0;
+    } else if (sees){
+      e.seenT = now;
+      const a = Math.atan2(P.y - e.y, P.x - e.x);
+      turnTo(e, a, dt, 10);
+      if (d > 26){
+        moveTo(e, P.x, P.y, dt, e.runSp);
+      } else if (e.cd <= 0){
+        e.cd = 1.35;
+        const role = e.kind === 'scientist' ? 'Учёный' : 'Инженер';
+        msg(role + ' контратакует (' + e.meleeWeapon + ')!', '#ffae78', 2.4);
+        damage(P, e.dmg, false);
+      }
+      return;
+    } else {
+      // Не бегут вслепую за игроком через комнаты
+      e.state = 'patrol';
+      e.goal = null;
+      e.meleeHome = null;
+      return;
+    }
+  }
+
+  // Инженеры: если питание отключено, один свободный инженер идёт в Электрощитовую и включает свет обратно.
+  if (e.kind === 'engineer' && G.powerOut && e.state !== 'melee'){
+    const someoneRestoring = G.engineers && G.engineers.some(o => !o.dead && o !== e && o.state === 'restore_power');
+    if (e.state !== 'restore_power' && !someoneRestoring){
+      e.state = 'restore_power';
+      e.repairT = 0;
+      e.goal = null;
+      msg('Инженер направляется в электрощитовую для восстановления питания.', '#ffd27a', 4);
+    }
+  }
+  if (e.kind === 'engineer' && e.state === 'restore_power'){
+    if (!G.powerOut){
+      e.state = 'patrol';
+      e.repairT = 0;
+      e.goal = null;
+    } else {
+      const target = (G.breakers && G.breakers.find(b => b.required && !b.on)) || POWER_PANEL;
+      const dPow = dist(e.x, e.y, target.x, target.y);
+      if (dPow > 46){
+        moveTo(e, target.x, target.y, dt, e.speed * 1.15);
+      } else {
+        e.repairT = (e.repairT || 0) + dt;
+        if (e.repairT >= 2.5){
+          if (G.breakers) G.breakers.forEach(b => { b.on = true; });
+          G.powerOut = false;
+          e.state = 'patrol';
+          e.repairT = 0;
+          e.goal = null;
+          msg('Инженер восстановил питание: свет, камеры и C.A.S.S.I.E. снова работают!', '#ffd27a', 5);
+        }
+      }
+      return;
+    }
+  }
+
+  // Обычное перемещение по комплексу в пределах L0–L1
+  const wp = e.route && e.route[e.ri];
+  if (!wp) return;
+  if (e.wait > 0){
+    e.wait -= dt;
+    e.ang += Math.sin(now * 1.1 + e.x) * dt * 0.5;
+    return;
+  }
+  if (moveTo(e, wp.x, wp.y, dt, e.speed)){
+    e.ri = (e.ri + 1) % e.route.length;
+    e.wait = rnd(1.5, 3.5);
+    e.goal = null;
+  }
+}
+
+function npcUpdate(e, dt){
+  if (e.dead) return;
+  updateNpcClosingDoors(e);
+  const P = G.p;
+  e.room = roomOf(e.x, e.y);
+  e.cd -= dt;
+  const d = dist(e.x, e.y, P.x, P.y);
+  const sees = !P.dead && P.spawnGrace <= 0 && canSee(e, P.x, P.y);
+  if (e.kind === 'eps' && e.entering){
+    if (e.entryGate && e.entryGate.state !== 'open'){
+      // Ждут у выхода из лифта, пока гермоворота Gate полностью откроются
+      if (e.entryGate.state === 'closed') e.entryGate.state = 'opening';
+      moveTo(e, e.entryGate.cx + T * 0.85, e.entryGate.cy, dt, e.speed * 0.65);
+      return;
+    }
+    e.entryT -= dt;
+    if (e.entryT <= 0){ e.entering = false; e.sq.goal = randPointInRoom(e.entryRoom); }
+    else { moveTo(e, ROOMS[e.entryRoom].cx, ROOMS[e.entryRoom].cy, dt, e.speed * 0.85); return; }
+  }
+
+  /* интерком важнее боя, пока игрок не рядом (при выключенном питании не работает) */
+  if (e.kind === 'guard' && e.state === 'intercom' && !(sees && d < 130)){
+    if (G.powerOut){ G.intercomBusy = false; e.state = 'patrol'; e.itT = 0; e.goal = null; return; }
+    const arrived = moveTo(e, INTERCOM.x, INTERCOM.y, dt, e.runSp);
+    if (arrived || dist(e.x, e.y, INTERCOM.x, INTERCOM.y) < 26){
+      e.itT += dt;
+      if (e.itT >= 2.5){ G.intercomBusy = false; e.state = 'patrol'; raiseAlarm('intercom'); }
+    }
+    return;
+  }
+
+  if (sees){
+    if (e.state === 'intercom') G.intercomBusy = false;
+    if (e.kind === 'guard' && e.state !== 'combat' && e.state !== 'challenge'){
+      e.state = 'challenge'; e.react = CFG.CHALLENGE_TIME; e.reportT = 0;
+      noteContact(); msg('Охрана: «Стоять! Не двигаться!»', '#ffd36a', 3.5);
+    } else if (e.kind === 'eps' && e.state !== 'combat'){
+      e.state = 'combat'; e.react = 0.55; e.reportT = 0; noteContact(); e.sq.spot(P);
+    }
+    e.seenT = now; e.lastSeen = { x: P.x, y: P.y };
+    if (e.kind === 'eps') e.sq.spot(P);
+  }
+
+  // Охранник сначала требует остановиться. Пока игрок стоит, огонь не открывается.
+  // Движение после предупреждения или выстрел по охране переводит контакт в бой.
+  if (e.state === 'challenge' && e.kind === 'guard'){
+    if (sees){
+      turnTo(e, Math.atan2(P.y - e.y, P.x - e.x), dt, 10);
+      if (now - P.lastShot < 0.22){ e.state = 'combat'; e.react = 0.15; radio(e, P.room, 'assault'); }
+      else if (P.moving){ e.react -= dt; if (e.react <= 0){ e.state = 'combat'; e.react = 0.35; e.reportT = 0.7; } }
+      else e.react = Math.max(e.react, 0.8);
+    } else {
+      e.react -= dt;
+      if (e.react <= 0){ e.state = 'search'; e.searchT = 5; }
+    }
+    return;
+  }
+
+  if (e.state === 'combat'){
+    if (sees){
+      turnTo(e, Math.atan2(P.y - e.y, P.x - e.x), dt, 14);
+      if (d > e.hold) moveTo(e, P.x, P.y, dt, e.runSp);
+      e.react -= dt;
+      if (e.reportT > 0){ e.reportT -= dt; if (e.reportT <= 0) radio(e, P.room, 'saw'); }
+      if (e.react <= 0 && e.cd <= 0) npcShoot(e, d);
+    } else if (now - e.seenT > 0.5){
+      e.state = 'search'; e.searchT = 7; e.goal = null;
+    }
+    return;
+  }
+
+  if (e.state === 'search'){
+    const ls = e.lastSeen;
+    let arrived = true;
+    if (ls) arrived = moveTo(e, ls.x, ls.y, dt, e.runSp * 0.9);
+    if (arrived){ e.look += dt; e.ang += dt * 2.2; e.searchT -= dt; }
+    if (e.searchT <= 0 || (!ls && e.searchT <= 0)){ e.state = e.kind === 'eps' ? 'hunt' : 'patrol'; e.goal = null; e.lastSeen = null; }
+    return;
+  }
+
+  if (e.state === 'investigate' && e.kind === 'guard'){
+    const arrived = moveTo(e, e.tgt.x, e.tgt.y, dt, e.speed * 1.3);
+    if (arrived){ e.wait += dt; e.ang += dt * 1.8; if (e.wait > 3){ e.state = 'patrol'; e.goal = null; } }
+    /* тело на пути */
+    return;
+  }
+
+  if (e.kind === 'eps'){
+    const sq = e.sq;
+    if (!sq.goal) sq.advance(e.room);
+    const gp = sq.goal;
+    const arrived = moveTo(e, gp.x + e.off.x * 0.6, gp.y + e.off.y * 0.6, dt, e.speed);
+    if ((arrived || dist(e.x, e.y, gp.x, gp.y) < 50) && e === sq.leader()){ e.look += dt; if (e.look > 1.2){ e.look = 0; sq.advance(e.room); } }
+    else if (arrived){ e.ang += dt * 1.6; }
+    return;
+  }
+
+  /* патруль охраны */
+  const wp = e.route[e.ri];
+  if (e.wait > 0){ e.wait -= dt; e.ang += Math.sin(now * 1.3 + e.x) * dt * 0.8; return; }
+  if (moveTo(e, wp.x, wp.y, dt, e.speed)){ e.ri = (e.ri + 1) % e.route.length; e.wait = rnd(1, 2.4); e.goal = null; }
+
+  /* заметил тело */
+  if (!sees){
+    for (const b of G.bodies){
+      if (b.reported) continue;
+      if (dist(e.x, e.y, b.x, b.y) < e.vision && Math.abs(angDiff(e.ang, Math.atan2(b.y - e.y, b.x - e.x))) < e.fov / 2 && los(e.x, e.y, b.x, b.y)){
+        b.reported = true; G.bodyReports++; noteContact(); radio(e, b.room, 'body'); break;
+      }
+    }
+  }
+}
+
+/* ─────────────────────────────────────────────────────────────
+   КАМЕРЫ + C.A.S.S.I.E.
+   ───────────────────────────────────────────────────────────── */
+function camUpdate(c, dt){
+  if (c.dead) return;
+  const P = G.p;
+  c.sweep += dt;
+  c.hearT -= dt;
+  const target = c.hearT > 0 ? c.hearAng : c.dir + Math.sin(c.sweep * 0.5) * 0.7;
+  c.cur += angDiff(c.cur, target) * Math.min(1, dt * 3);
+  const d = dist(c.x, c.y, P.x, P.y);
+  c.sees = !P.dead && P.spawnGrace <= 0 && d < c.range && Math.abs(angDiff(c.cur, Math.atan2(P.y - c.y, P.x - c.x))) < (c.fov || Math.PI) / 2 && los(c.x, c.y, P.x, P.y);
+  const cas = G.cas;
+  if (c.sees){
+    cas.lastRoom = P.room; cas.lastT = now; cas.lastPos = { x: P.x, y: P.y };
+    noteContact();
+    if (now - P.lastShot < 0.12 && c.lastShotSeen !== P.lastShot){
+      c.lastShotSeen = P.lastShot;
+      if (cas.lastShotEvidence !== P.lastShot){ cas.ev += 1.0; cas.lastShotEvidence = P.lastShot; }
+    } // один учёт на выстрел на весь комплекс, даже если его видели несколько камер
+  }
+  G.bodies.forEach(b => {                              // видел тело
+    if (b.camSeen) return;
+    if (dist(c.x, c.y, b.x, b.y) < c.range && Math.abs(angDiff(c.cur, Math.atan2(b.y - c.y, b.x - c.x))) < (c.fov || Math.PI) / 2 && los(c.x, c.y, b.x, b.y)){
+      b.camSeen = true; cas.ev += 1.2;
+    }
+  });
+}
+function cassieUpdate(dt){
+  const cas = G.cas;
+  cas.ev = Math.max(0, cas.ev - CFG.CASSIE_DECAY * dt);
+  if (!G.alarm && cas.ev >= CFG.CASSIE_LIMIT) raiseAlarm('cassie');
+}
+
+/* ─────────────────────────────────────────────────────────────
+   ИГРОК
+   ───────────────────────────────────────────────────────────── */
+function playerUpdate(dt){
+  const P = G.p;
+  P.room = roomOf(P.x, P.y);
+  if (P.dead) return;
+  P.cd -= dt; P.hurt = Math.max(0, P.hurt - dt);
+  P.spawnGrace = Math.max(0, (P.spawnGrace || 0) - dt);
+  if (P.adrUseT > 0){
+    P.adrUseT = Math.max(0, P.adrUseT - dt);
+    if (P.adrUseT === 0){
+      P.adrActiveT = CFG.ADR_DURATION;
+      msg('Адреналин действует: +15% скорости, реген 65 HP / 15 с!', '#5be8ff', 3);
+    }
+  } else if (P.adrActiveT > 0){
+    const tick = Math.min(dt, P.adrActiveT);
+    P.adrActiveT = Math.max(0, P.adrActiveT - dt);
+    const heal = (CFG.ADR_TOTAL_HEAL / CFG.ADR_DURATION) * tick;
+    P.hp = Math.min(CFG.PLAYER_HP, P.hp + heal);
+  }
+
+  let mx = 0, my = 0, run = false, mag = 0;
+  const mv = inp.mv, R = CFG.STICK_R;
+  if (mv.id !== null){
+    let dx = (mv.x - mv.ox) / R, dy = (mv.y - mv.oy) / R; let m = Math.hypot(dx, dy);
+    if (m > 0.12){ if (m > 1){ dx /= m; dy /= m; m = 1; } mx = dx; my = dy; mag = m; run = m > CFG.RUN_AT; }
+  } else {
+    const k = inp.keys;
+    mx = (k.KeyD || k.ArrowRight ? 1 : 0) - (k.KeyA || k.ArrowLeft ? 1 : 0);
+    my = (k.KeyS || k.ArrowDown ? 1 : 0) - (k.KeyW || k.ArrowUp ? 1 : 0);
+    const l = Math.hypot(mx, my);
+    if (l > 0){ mx /= l; my /= l; mag = 1; run = !!(k.ShiftLeft || k.ShiftRight); }
+  }
+  if (mag > 0){
+    const adrMult = P.adrActiveT > 0 ? CFG.ADR_SPEED_MULT : 1;
+    const sp = (run ? CFG.RUN : CFG.WALK * Math.min(1, mag / CFG.RUN_AT)) * adrMult;
+    const wasRoom = P.room;
+    moveEnt(P, mx * sp * dt, my * sp * dt, true);
+    if (run){ P.step -= dt; if (P.step <= 0){ P.step = 0.42; emitNoise(P.x, P.y, 0); } }
+    P.moving = true; P.mvAng = Math.atan2(my, mx);
+  } else P.moving = false;
+
+  /* прицел и огонь */
+  let fire = inp.fire, aimed = false;
+  const am = inp.aim;
+  if (am.id !== null){
+    const dx = am.x - am.ox, dy = am.y - am.oy, m = Math.hypot(dx, dy);
+    if (m > 10){ P.ang = Math.atan2(dy, dx); aimed = true; }
+    fire = inp.fire;
+  } else if (inp.mouse.has){
+    const wx = (inp.mouse.x - cssW / 2) / S + G.cam.x, wy = (inp.mouse.y - cssH / 2) / S + G.cam.y;
+    P.ang = Math.atan2(wy - P.y, wx - P.x); aimed = true; fire = inp.mouse.down || inp.fire;
+  }
+  if (!aimed && P.moving) turnTo(P, P.mvAng, dt, 10);
+
+  /* перезарядка */
+  const isMp5 = P.activeWeapon === 'mp5';
+  const curMagCap = isMp5 ? CFG.MP5_MAG : CFG.MAG;
+  const curCd = isMp5 ? CFG.MP5_FIRE_CD : CFG.FIRE_CD;
+  const curDmg = isMp5 ? CFG.MP5_DMG : CFG.PLAYER_DMG;
+  if (P.reload > 0){
+    P.reload -= dt;
+    if (P.reload <= 0){ const take = Math.min(curMagCap - P.mag, P.reserve); P.mag += take; P.reserve -= take; if (P.magByW) P.magByW[P.activeWeapon] = P.mag; }
+  }
+  if (fire && P.reload <= 0 && P.cd <= 0){
+    if (P.mag > 0){
+      P.mag--; if (P.magByW) P.magByW[P.activeWeapon] = P.mag;
+      P.cd = curCd; P.lastShot = now; if (G.stats) G.stats.shotsFired++;
+      const sp = isMp5
+        ? (0.08 + (run && P.moving ? 0.08 : P.moving ? 0.05 : 0))
+        : (0.02 + (run && P.moving ? 0.09 : P.moving ? 0.03 : 0));
+      hitscan(P.x + Math.cos(P.ang) * 12, P.y + Math.sin(P.ang) * 12, P.ang + gauss() * sp, isMp5 ? 580 : 640, true, curDmg);
+      sfx.shot(); emitNoise(P.x, P.y, 1);
+    } else startReload();
+  }
+
+  /* предметы */
+  G.items.forEach(it => {
+    if (it.taken || dist(P.x, P.y, it.x, it.y) > 20) return;
+    if (it.kind === 'med'){
+      if (P.hp >= CFG.PLAYER_HP){
+        if ((P.medkits || 0) >= CFG.MED_INV_MAX) return;
+        P.medkits = (P.medkits || 0) + 1;
+        msg('Аптечка в резерв (' + P.medkits + '/' + CFG.MED_INV_MAX + ')', '#7dffa0', 2.5);
+      } else {
+        P.hp = Math.min(CFG.PLAYER_HP, P.hp + CFG.MED_INSTANT_HEAL);
+        msg('+' + CFG.MED_INSTANT_HEAL + ' HP', '#7dffa0', 2);
+      }
+      if (G.stats) G.stats.medsCollected = (G.stats.medsCollected || 0) + 1;
+    }
+    else if (it.kind === 'adrenaline'){
+      if ((P.adrenaline || 0) >= CFG.ADR_INV_MAX) return;
+      P.adrenaline = (P.adrenaline || 0) + 1;
+      if (G.stats) G.stats.adrCollected = (G.stats.adrCollected || 0) + 1;
+      msg('Найден адреналин (' + P.adrenaline + '/' + CFG.ADR_INV_MAX + ')', '#5be8ff', 3);
+    }
+    else if (it.kind === 'ammo'){ P.reserve += 12; if (G.stats) G.stats.ammoCollected += 12; msg('+12 патронов', '#ffe08a', 2); }
+    else if (it.kind === 'mp5'){
+      if (!P.weapons.includes('mp5')) P.weapons.push('mp5');
+      if (P.magByW) P.magByW[P.activeWeapon] = P.mag;
+      P.activeWeapon = 'mp5';
+      P.mag = P.magByW.mp5 !== undefined ? P.magByW.mp5 : CFG.MP5_MAG;
+      P.reserve += 50;
+      if (G.stats) G.stats.ammoCollected += 50;
+      P.reload = 0;
+      msg('Найден ПП MP-5 (25 патр., авто-огонь)! +50 патронов. Смена: Q / кнопка оружия.', '#8dffb0', 5);
+    }
+    else if (it.kind === 'armor'){
+      P.armor = CFG.ARMOR_MAX;
+      msg('Надет бронежилет (75 прочности, −15% урона).', '#7ad4f5', 4.5);
+    }
+    else if (it.kind.startsWith('card')){ const lv = Number(it.kind.slice(4)), held = heldCardLevel(P); if (lv > held){ for (let k = 1; k < P.cards.length; k++) P.cards[k] = 0; P.cards[lv] = 1; P.key = true; msg('Получена ключ-карта Level ' + lv + '. Она заменяет только карту более низкого уровня.', '#8dffb0', 5); } else { msg('Найдена карта Level ' + lv + ', но у вас уже есть Level ' + held + '. Высшая карта сохранена.', '#8dffb0', 4); } }
+    it.taken = true; sfx.pick();
+  });
+
+  /* Двери, гермоворота Gate A/B и лифты эвакуации: открываются по E/кнопке ДЕЙСТВИЕ. */
+  const useHeld = inp.use || inp.keys.KeyE;
+  const nearGate = gates.map(gt => {
+    const dd = Math.min(...gt.tiles.map(t => dist(P.x, P.y, (t.x + 0.5) * T, (t.y + 0.5) * T)), dist(P.x, P.y, gt.cx, gt.cy));
+    return { gt, dd };
+  }).filter(v => v.dd < 62).sort((a, b) => a.dd - b.dd)[0] || null;
+  const nearElevator = gates.map(gt => ({ gt, dd: dist(P.x, P.y, gt.elevator.x, gt.elevator.y) }))
+    .filter(v => v.dd < v.gt.elevator.r + 22).sort((a, b) => a.dd - b.dd)[0] || null;
+  // nearDoor must exist in the full update scope: furniture interaction below
+  // checks it even when the door-use latch branch did not run.
+  const nearDoor = doors.map(d => ({ d, x: d.x * T + T / 2, y: d.y * T + T / 2, dd: dist(P.x, P.y, d.x * T + T / 2, d.y * T + T / 2) })).filter(v => v.dd < 48).sort((a,b) => a.dd - b.dd)[0] || null;
+  if (useHeld && !P.doorUseLatch){
+    if (nearGate){
+      const gt = nearGate.gt; P.doorUseLatch = true;
+      if (gt.state === 'open'){
+        msg('Гермоворота ' + gt.name + ' уже открыты. Пройдите к лифту.', '#8dffb0', 2.5);
+      } else if (gt.state === 'opening'){
+        const left = Math.max(0.1, (1 - gt.openProgress) * gt.openTime).toFixed(1);
+        msg('Гермоворота ' + gt.name + ' открываются (' + left + ' с)...', '#ffd27a', 2.5);
+      } else if (hasAccess(P, gt.req)){
+        gt.state = 'opening';
+        sfx.pick();
+        msg('Гермоворота ' + gt.name + ': запуск привода (' + gt.openTime.toFixed(0) + ' с)...', '#8dffb0', 3.5);
+      } else {
+        const held = heldCardLevel(P);
+        msg('Гермоворота ' + gt.name + ' требуют карту Level ' + gt.req + '. У вас: ' + (held ? 'Level ' + held : 'нет карт') + '.', '#ffcf78', 4);
+      }
+    } else if (nearElevator){
+      const gt = nearElevator.gt; P.doorUseLatch = true;
+      if (G.end) {
+        // забег уже завершён
+      } else if (G.evac && G.evac.active){
+        const left = Math.max(0.1, G.evac.duration - G.evac.elapsed).toFixed(1);
+        msg('Эвакуация через ' + G.evac.gateName + ' уже выполняется (' + left + ' с).', '#ffd27a', 2.5);
+      } else if (G.evac && G.evac.done){
+        // уже эвакуирован
+      } else {
+        G.evac = {
+          active: true,
+          gateId: gt.id,
+          gateName: gt.name,
+          elapsed: 0,
+          duration: gt.elevator.evacTime,
+          done: false
+        };
+        gt.elevator.state = 'evacuating';
+        gt.elevator.progress = 0;
+        sfx.pick();
+        msg(gt.name + ': лифт вызван. Эвакуация на поверхность (' + gt.elevator.evacTime.toFixed(0) + ' с)...', '#8dffb0', 4.5);
+      }
+    } else if (nearDoor){ const d = nearDoor.d; P.doorUseLatch = true;
+      if (d.sterilLocked){ msg('Дверь ' + d.id + ': ЗАБЛОКИРОВАНА (стерилизация ЗЛС).', '#ff6a6a', 3); }
+      else if (d.open){ d.open = false; msg('Дверь ' + d.id + ': закрыта.', '#cfd8e6', 2); }
+      else if (hasAccess(P, d.req)){ d.open = true; msg('Дверь ' + d.id + ': открыта (' + d.label + ').', '#8dffb0', 2.5); }
+      else msg('Дверь ' + d.id + ' требует ключ-карту ' + d.label + '. У вас: ' + (P.cards.slice(1).map((v,i)=>v?'Level '+(i+1):null).filter(Boolean).join(', ') || 'нет карт') + '.', '#ffcf78', 4);
+    }
+  }
+if (useHeld && !P.furnitureLatch && !nearDoor && !nearGate && !nearElevator) {
+  const f = furnitureAtPlayer();
+  if (f){
+    P.furnitureLatch = true;
+    searchFurniture(f);
+  } else {
+    const sw = G.breakers
+      .filter(b => dist(P.x, P.y, b.x, b.y) < 42)
+      .sort((a, b) => dist(P.x, P.y, a.x, a.y) - dist(P.x, P.y, b.x, b.y))[0];
+    if (sw) {
+  P.furnitureLatch = true;
+  sw.on = !sw.on;
+  const req = G.breakers.filter(b => b.required);
+  const decoys = G.breakers.filter(b => !b.required);
+  const reqAllOff = req.every(b => !b.on);
+  const decoysAllOn = decoys.every(b => b.on);
+  const wasOut = G.powerOut;
+  G.powerOut = reqAllOff && decoysAllOn;
+  if (G.powerOut && !wasOut) {
+    msg('Питание отключено: свет, камеры и C.A.S.S.I.E. обесточены.', '#8dffb0', 5);
+  } else if (!G.powerOut && wasOut) {
+    msg('Резервное питание включено: системы наблюдения восстановлены.', '#ffd27a', 5);
+  } else if (!sw.required && !sw.on) {
+    msg('Резервный контур Q' + sw.id + ' отключён — подача питания заблокирована. Включите его обратно.', '#ff9a6a', 4);
+  } else if (sw.required && sw.on) {
+    msg('Главный контур Q' + sw.id + ' включён — питание не отключено.', '#ffd27a', 3);
+  }
+}
+  }
+}
+if (!useHeld){ P.doorUseLatch = false; P.furnitureLatch = false; }
+  // Старый запасной выход (6*T, 5*T) отключён: эвакуация идёт только через лифты в Gate A / Gate B.
+  P.escapeT = 0;
+  const nearPad = dist(P.x, P.y, ALPHA_PAD.x, ALPHA_PAD.y) < ALPHA_PAD.r;
+  if (nearPad && useHeld && !G.alphaDefused && !alphaTerminalActive){
+    if (G.deadHand && G.deadHand.active){
+      if (!P.doorUseLatch){ P.doorUseLatch = true; msg('ПРОТОКОЛ «МЁРТВАЯ РУКА»: отмена невозможна (даже с ключом O5)!', '#ff4444', 4); }
+      P.alphaT = 0;
+    } else {
+      P.alphaT += dt;
+    if (P.alphaT >= CFG.ALPHA_HOLD || G.alphaActive){
+      P.alphaT = 0;
+      if (!G.alphaActive){
+        G.alphaActive = true;
+        G.alphaLastTick = performance.now();
+        // Аварийное питание включается при запуске Альфы даже при обесточенном комплексе
+        msg('БОЕГОЛОВКА «АЛЬФА» АКТИВИРОВАНА! Включено аварийное освещение!', '#ff5a5a', 6);
+      }
+      if (typeof window.openAlphaTerminal === 'function'){
+        window.openAlphaTerminal();
+      } else {
+        msg('Терминал «Альфа» недоступен в этом режиме.', '#ff9a5a', 4);
+      }
+    }
+    }
+  } else P.alphaT = Math.max(0, P.alphaT - dt * 2);
+}
+function switchWeapon(){
+  if (!G || !G.p || G.p.dead) return;
+  const P = G.p;
+  if (!P.weapons || P.weapons.length < 2) return;
+  if (P.magByW) P.magByW[P.activeWeapon] = P.mag;
+  const idx = (P.weapons.indexOf(P.activeWeapon) + 1) % P.weapons.length;
+  P.activeWeapon = P.weapons[idx];
+  P.mag = P.magByW && P.magByW[P.activeWeapon] !== undefined ? P.magByW[P.activeWeapon] : (P.activeWeapon === 'mp5' ? CFG.MP5_MAG : CFG.MAG);
+  P.reload = 0;
+  sfx.pick();
+  msg('Оружие: ' + (P.activeWeapon === 'mp5' ? 'MP-5 (авто, 25)' : 'Пистолет (12)'), '#ffe08a', 2);
+}
+function useMedkit(){
+  if (!G || !G.p || G.p.dead || G.paused || G.historyOpen || G.end) return false;
+  const P = G.p;
+  if ((P.medkits || 0) <= 0) return false;
+  if (P.hp >= CFG.PLAYER_HP){ msg('Полное здоровье.', '#c5cbd4', 1.8); return false; }
+  P.medkits--;
+  P.hp = Math.min(CFG.PLAYER_HP, P.hp + CFG.MED_INV_HEAL);
+  sfx.pick();
+  msg('Аптечка из резерва: +' + CFG.MED_INV_HEAL + ' HP (' + P.medkits + '/' + CFG.MED_INV_MAX + ')', '#7dffa0', 2.5);
+  return true;
+}
+function useAdrenaline(){
+  if (!G || !G.p || G.p.dead || G.paused || G.historyOpen || G.end) return false;
+  const P = G.p;
+  if ((P.adrenaline || 0) <= 0) return false;
+  if (P.adrUseT > 0) return false;
+  P.adrenaline--;
+  P.adrUseT = CFG.ADR_USE_TIME;
+  sfx.pick();
+  msg('Применение адреналина… (2 с)', '#5be8ff', 2.2);
+  return true;
+}
+function getItemBtns(){
+  const bw = Math.min(180, cssW * 0.45);
+  const hasSwitch = G && G.p && G.p.weapons && G.p.weapons.length > 1;
+  const baseX = 12 + bw + 18 + (hasSwitch ? 68 : 0);
+  const btnY = cssH - 42;
+  const med = { x: baseX, y: btnY, w: 42, h: 30 };
+  const adr = { x: baseX + 48, y: btnY, w: 48, h: 30 };
+  return { med, adr };
+}
+function startReload(){
+  const P = G.p;
+  const cap = P.activeWeapon === 'mp5' ? CFG.MP5_MAG : CFG.MAG;
+  const rel = P.activeWeapon === 'mp5' ? CFG.MP5_RELOAD_S : CFG.RELOAD_S;
+  if (P.dead || P.reload > 0 || P.mag >= cap || P.reserve <= 0) return;
+  P.reload = rel; sfx.reload();
+}
+
+/* ─────────────────────────────────────────────────────────────
+   ОБНОВЛЕНИЕ МИРА
+   ───────────────────────────────────────────────────────────── */
+function getAlphaTimeLeft(){
+  if (!G || !G.alphaActive || G.alphaDefused) return null;
+  if (alphaTerminalInst && typeof alphaTerminalInst.getState === 'function'){
+    const st = alphaTerminalInst.getState();
+    if (st && typeof st.timeLeft === 'number') return st.timeLeft;
+  }
+  return G.alphaTimeLeft;
+}
+function stopAlphaAudio(){
+  try { if (alphaTerminalInst && typeof alphaTerminalInst.stopAudio === 'function') alphaTerminalInst.stopAudio(); } catch(e){}
+}
+function update(dt){
+  if (G.end){
+    if (!G.endedAt) G.endedAt = Date.now();
+    stopAlphaAudio();
+    showEndReport();
+    return;
+  }
+  // Резервный отсчёт таймера боеголовки (если экземпляр терминала без getState)
+  if (G.alphaActive && !G.alphaDefused){
+    const tNow = performance.now();
+    if (!G.alphaLastTick) G.alphaLastTick = tNow;
+    const realDt = Math.max(0, (tNow - G.alphaLastTick) / 1000);
+    G.alphaLastTick = tNow;
+    const live = getAlphaTimeLeft();
+    if (alphaTerminalInst && typeof alphaTerminalInst.getState === 'function'){
+      const st = alphaTerminalInst.getState();
+      if (st && st.timeLeft <= 0 && !G.end){
+        G.end = 'boom'; G.endT = now; G.endedAt = Date.now();
+        stopAlphaAudio();
+        showEndReport();
+        return;
+      }
+      G.alphaTimeLeft = live !== null ? live : 0;
+    } else {
+      G.alphaTimeLeft = Math.max(0, G.alphaTimeLeft - realDt);
+      if (G.alphaTimeLeft <= 0){
+        G.end = 'boom'; G.endT = now; G.endedAt = Date.now();
+        showEndReport();
+        return;
+      }
+    }
+  }
+  // Пауза при открытых документах или ручной паузе
+  if (G.paused || G.historyOpen){ return; }
+  now += dt;
+
+  // === ПРОТОКОЛ «МЁРТВАЯ РУКА» (полностью независимый таймер 90 с) ===
+  if (G.deadHand && G.deadHand.active && !G.deadHand.done && !G.end){
+    G.deadHand.timeLeft = Math.max(0, G.deadHand.timeLeft - dt);
+    if (now - G.deadHand.lastSirenT >= 12){
+      G.deadHand.lastSirenT = now;
+      sfx.alarm();
+    }
+    if (G.deadHand.timeLeft <= 0){
+      G.deadHand.done = true;
+      G.end = 'boom'; G.endT = now; G.endedAt = Date.now();
+      stopAlphaAudio();
+      showEndReport();
+      return;
+    }
+  }
+
+  // === СТЕРИЛИЗАЦИЯ ЗЛС (полностью независимый таймер: 15м, 10м, 5м, 1м, 30с, 20..1, газ 25% HP/с) ===
+  if (G.steril && !G.end){
+    if (!G.steril.active){
+      G.steril.timeLeft = Math.max(0, G.steril.timeLeft - dt);
+      const tl = G.steril.timeLeft;
+      const schedule = [
+        [900, 'm15', 'C.A.S.S.I.E.: «До стерилизации зоны Лёгкого Содержания осталось 15 минут.»'],
+        [600, 'm10', 'C.A.S.S.I.E.: «До стерилизации зоны Лёгкого Содержания осталось 10 минут.»'],
+        [300, 'm5',  'C.A.S.S.I.E.: «До стерилизации зоны Лёгкого Содержания осталось 5 минут.»'],
+        [60,  'm1',  'C.A.S.S.I.E.: «Внимание! До стерилизации ЗЛС осталась 1 минута!»'],
+        [30,  's30', 'C.A.S.S.I.E.: «Внимание! До стерилизации ЗЛС осталось 30 секунд!»']
+      ];
+      for (const [sec, key, text] of schedule){
+        if (tl <= sec && !G.steril.announced.has(key)){
+          G.steril.announced.add(key);
+          msg(text, sec <= 60 ? '#ff9a5a' : '#ffd27a', sec <= 60 ? 6 : 5);
+        }
+      }
+      if (tl <= 20 && tl > 0){
+        const c = Math.ceil(tl);
+        if (c >= 1 && c <= 20 && c !== G.steril.lastCountdown){
+          G.steril.lastCountdown = c;
+          msg('Стерилизация ЗЛС через: ' + c + ' с', '#ff6a5a', 1.2);
+        }
+      }
+      if (tl <= 0){
+        G.steril.active = true;
+        G.steril.gasOn = true;
+        // Закрываем и блокируем двери ЗЛС и КПП (другие зоны и Gate A/B НЕ затрагиваются)
+        doors.forEach(d => {
+          if (d.rooms && d.rooms.some(rid => LCZ_ROOMS.has(rid))){
+            d.open = false;
+            d.sterilLocked = true;
+          }
+        });
+        sfx.alarm();
+        msg('C.A.S.S.I.E.: «Зона Лёгкого Содержания заблокирована. Начата подача едкого газа.»', '#7dff6a', 8);
+      }
+    } else if (G.steril.gasOn){
+      // Едкий газ в ЗЛС: 25% максимального HP в секунду (только внутри ЗЛС!)
+      const gasDmg = CFG.PLAYER_HP * CFG.STERIL_GAS_DPS_SHARE * dt;
+      if (!G.p.dead && LCZ_ROOMS.has(G.p.room)){
+        G.p.hp -= gasDmg;
+        if (G.stats) G.stats.hpLost += gasDmg;
+        G.p.hurt = Math.max(G.p.hurt, 0.2);
+        if (G.p.hp <= 0){ die(); }
+      }
+      // Газ также поражает NPC внутри ЗЛС
+      allNpc().forEach(e => {
+        if (e.dead || !LCZ_ROOMS.has(e.room)) return;
+        e.hp -= e.maxHp * CFG.STERIL_GAS_DPS_SHARE * dt;
+        if (e.hp <= 0) killNpc(e);
+      });
+    }
+  }
+  // При открытом терминале «Альфа» останавливаем движение/бой, но НЕ аварийные таймеры
+  if (alphaTerminalActive){ return; }
+  playerUpdate(dt);
+  // Независимый таймер открытия гермоворот Gate A/B (3–5 с).
+  gates.forEach(gt => {
+    if (gt.state === 'opening'){
+      gt.openProgress = Math.min(1, gt.openProgress + dt / gt.openTime);
+      if (gt.openProgress >= 1){
+        gt.state = 'open';
+        gt.open = true;
+        msg('Гермоворота ' + gt.name + ' открыты. Пройдите к лифту.', '#8dffb0', 4);
+      }
+    }
+  });
+  // Эвакуация через лифт: игрок ОБЯЗАН оставаться в зоне площадки лифта (как у пульта «Альфы»).
+  if (G.evac && G.evac.active && !G.evac.done && !G.end){
+    const activeGate = gates.find(g => g.id === G.evac.gateId);
+    const inEvacZone = activeGate && !G.p.dead && dist(G.p.x, G.p.y, activeGate.elevator.x, activeGate.elevator.y) <= activeGate.elevator.r + 28;
+    if (!inEvacZone){
+      if (activeGate){ activeGate.elevator.state = 'idle'; activeGate.elevator.progress = 0; }
+      const gName = G.evac.gateName;
+      G.evac = null;
+      msg('Вы покинули зону лифта ' + gName + ' — эвакуация прервана!', '#ff9a6a', 3.5);
+    } else {
+      G.evac.elapsed += dt;
+      if (activeGate) activeGate.elevator.progress = clamp(G.evac.elapsed / G.evac.duration, 0, 1);
+      if (G.evac.elapsed >= G.evac.duration){
+        G.evac.done = true;
+        G.evac.active = false;
+        if (activeGate){ activeGate.elevator.state = 'done'; activeGate.elevator.progress = 1; }
+        G.escapeGate = G.evac.gateName;
+        G.end = 'escape';
+        G.endT = now;
+        sfx.win();
+        msg('Эвакуация через ' + G.evac.gateName + ' успешна.', '#8dffb0', 4);
+      }
+    }
+  }
+  G.guards.forEach(e => npcUpdate(e, dt));
+  G.eps.forEach(e => npcUpdate(e, dt));
+  if (G.scientists) G.scientists.forEach(e => civilianUpdate(e, dt));
+  if (G.engineers) G.engineers.forEach(e => civilianUpdate(e, dt));
+  resolveEntityCollisions();
+  // Повторная проверка закрытия дверей после разделения коллизий (чтобы последний Epsilon-11/охранник не оставлял дверь открытой)
+  allNpc().forEach(e => { if (!e.dead) updateNpcClosingDoors(e); });
+  if(!G.powerOut){ G.cams.forEach(c => camUpdate(c, dt)); cassieUpdate(dt); } else { G.cams.forEach(c=>c.sees=false); }
+
+  if (G.mogaT >= 0){
+    G.mogaT -= dt;
+    if (G.mogaT < 0){
+      spawnSquad(false);
+      msg('Epsilon-11 в комплексе. Связь объединена в общий канал.', '#ff6a6a', 6);
+    }
+  }
+  if (G.reinfT >= 0){
+    G.reinfT -= dt;
+    if (G.reinfT < 0){ G.reinfT = -2; spawnSquad(true); msg('Прибыло подкрепление Epsilon-11 (тяжёлое снаряжение).', '#ff6a6a', 6); }
+  }
+  G.tracers = G.tracers.filter(t => now - t.t < 0.09);
+  G.msgs = G.msgs.filter(m => now - m.t < m.ttl);
+
+  /* камера мира */
+  const P = G.p;
+  const lx = Math.cos(P.ang) * 36, ly = Math.sin(P.ang) * 36;
+  G.cam.x += (P.x + lx - G.cam.x) * Math.min(1, dt * 5);
+  G.cam.y += (P.y + ly - G.cam.y) * Math.min(1, dt * 5);
+}
+
+/* ─────────────────────────────────────────────────────────────
+   ОТРИСОВКА
+   ───────────────────────────────────────────────────────────── */
+function currentVis(){
+  if (G && ((G.alphaActive && !G.alphaDefused) || (G.deadHand && G.deadHand.active))) return Math.max(CFG.VIS * 0.9, G.p && G.p.flashlight ? CFG.VIS * 1.65 : CFG.VIS * 0.9);
+  return G && G.p && G.p.flashlight ? CFG.VIS*1.65 : G && G.powerOut ? CFG.VIS*0.42 : CFG.VIS;
+}
+function seen(x, y){
+  const P = G.p, d = dist(P.x, P.y, x, y);
+  if (d < 34) return true;
+  return d < currentVis() && los(P.x, P.y, x, y);
+}
+
+function render(){
+  const P = G.p;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.fillStyle = '#06080c'; ctx.fillRect(0, 0, cssW, cssH);
+
+  /* полигон видимости (заодно «исследует» тайлы) */
+  const poly = [];
+  const N = 96;
+  for (let i = 0; i < N; i++){ const a = i / N * TAU; const d = castRay(P.x, P.y, a, currentVis(), true); poly.push([P.x + Math.cos(a) * d, P.y + Math.sin(a) * d]); }
+  explored[Math.floor(P.y / T) * MW + Math.floor(P.x / T)] = 1;
+
+  ctx.save();
+  ctx.translate(cssW / 2 - G.cam.x * S, cssH / 2 - G.cam.y * S);
+  ctx.scale(S, S);
+
+  drawTiles();
+  drawCamCones();
+
+  /* затемнение всего, кроме поля зрения */
+  ctx.beginPath();
+  ctx.rect(-200, -200, MW * T + 400, MH * T + 400);
+  ctx.moveTo(poly[0][0], poly[0][1]);
+  for (let i = 1; i < N; i++) ctx.lineTo(poly[i][0], poly[i][1]);
+  ctx.closePath();
+  ctx.fillStyle = 'rgba(2,4,8,.74)';
+  ctx.fill('evenodd');
+
+  drawWorldThings();
+  ctx.restore();
+  // Аварийное красное освещение (Альфа или Мёртвая Рука)
+  if ((G.alphaActive && !G.alphaDefused) || (G.deadHand && G.deadHand.active)){
+    const pulse = 0.12 + 0.10 * (0.5 + 0.5 * Math.sin(performance.now() * 0.006));
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.fillStyle = 'rgba(200,18,18,' + pulse.toFixed(3) + ')';
+    ctx.fillRect(0, 0, cssW, cssH);
+  }
+  // Едкий газ в ЗЛС (зелёная дымка, если игрок находится внутри стерилизованной зоны)
+  if (G.steril && G.steril.gasOn && LCZ_ROOMS.has(G.p.room)){
+    const gp = 0.18 + 0.08 * (0.5 + 0.5 * Math.sin(performance.now() * 0.005));
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.fillStyle = 'rgba(60,200,70,' + gp.toFixed(3) + ')';
+    ctx.fillRect(0, 0, cssW, cssH);
+  }
+  drawHUD();
+}
+
+function drawTiles(){
+  const x0 = Math.max(0, Math.floor((G.cam.x - cssW / 2 / S) / T)), x1 = Math.min(MW - 1, Math.ceil((G.cam.x + cssW / 2 / S) / T));
+  const y0 = Math.max(0, Math.floor((G.cam.y - cssH / 2 / S) / T)), y1 = Math.min(MH - 1, Math.ceil((G.cam.y + cssH / 2 / S) / T));
+  for (let ty = y0; ty <= y1; ty++) for (let tx = x0; tx <= x1; tx++){
+    const i = ty * MW + tx;
+    if (!explored[i]) continue;
+    const X = tx * T, Y = ty * T;
+    if (grid[i]){
+      ctx.fillStyle = '#151a23'; ctx.fillRect(X, Y, T, T);
+      ctx.fillStyle = '#252d3a'; ctx.fillRect(X, Y, T, 4); ctx.fillRect(X, Y, 4, T);
+      ctx.fillStyle = 'rgba(0,0,0,.35)'; ctx.fillRect(X + 4, Y + 4, T - 4, T - 4);
+      ctx.strokeStyle = 'rgba(130,155,185,.10)'; ctx.lineWidth = 1; ctx.strokeRect(X + 7, Y + 7, T - 14, T - 14);
+      if (ty + 1 < MH && !grid[i + MW]){ ctx.fillStyle = '#344153'; ctx.fillRect(X, Y + T - 6, T, 6); }
+      continue;
+    }
+    const id = roomAt[i];
+    if (id === -2){
+      const d = doorMap[i];
+      ctx.fillStyle = d.open ? '#264a37' : d.req > 0 ? '#6e1d1d' : '#5a4220'; ctx.fillRect(X, Y, T, T);
+      ctx.fillStyle = d.open ? '#5dce88' : d.req > 0 ? '#ff5555' : '#c49a52'; ctx.fillRect(X + 4, Y + 4, T - 8, T - 8);
+      ctx.fillStyle = d.open ? '#264a37' : d.req > 0 ? '#6e1d1d' : '#5a4220'; ctx.fillRect(X + 7, Y + 7, T - 14, T - 14);
+      if (!d.open){ ctx.fillStyle = '#f2e7d0'; ctx.font = 'bold 9px system-ui'; ctx.textAlign = 'center'; ctx.fillText(d.req ? 'L' + d.req : 'E', X + T / 2, Y + T / 2 + 3); ctx.textAlign = 'left'; }
+      if (d.rooms && d.rooms.includes(ROOM.ALPHA)){
+        ctx.fillStyle = '#ff9a7a'; ctx.font = 'bold 7px system-ui'; ctx.textAlign = 'center';
+        ctx.fillText('АЛЬФА', X + T / 2, Y - 3);
+        ctx.textAlign = 'left';
+      }
+      continue;
+    }
+    if (id === -3){
+      // Пол под двухклеточными гермоворотами (сама конструкция ворот рисуется единым объектом в drawWorldThings)
+      ctx.fillStyle = '#252c35'; ctx.fillRect(X, Y, T, T);
+      ctx.strokeStyle = 'rgba(220,180,70,.22)'; ctx.lineWidth = 1; ctx.strokeRect(X + 2, Y + 2, T - 4, T - 4);
+      continue;
+    }
+    ctx.fillStyle = ROOMS[id].c; ctx.fillRect(X, Y, T, T);
+    // Пол: мелкая фактура, швы плитки и мягкая глубина вместо плоской заливки.
+    ctx.fillStyle = 'rgba(0,0,0,.10)'; ctx.fillRect(X, Y + T - 2, T, 2); ctx.fillRect(X + T - 2, Y, 2, T);
+    ctx.strokeStyle = 'rgba(190,210,230,.035)'; ctx.lineWidth = 1; ctx.strokeRect(X + 5, Y + 5, T - 10, T - 10);
+    if ((tx + ty) & 1){ ctx.fillStyle = 'rgba(255,255,255,.035)'; ctx.fillRect(X + 1, Y + 1, T - 2, T - 2); }
+    if ((tx * 7 + ty * 11) % 13 === 0){ ctx.fillStyle = 'rgba(120,160,190,.045)'; ctx.fillRect(X + 8, Y + 9, 3, 3); ctx.fillRect(X + 25, Y + 27, 2, 2); }
+  }
+  /* интерком, пульт */
+  if (explored[Math.floor(INTERCOM.y / T) * MW + Math.floor(INTERCOM.x / T)]){
+    // Декорации поста интеркома: стол, радиопульт, мониторы, кресло и лампа.
+    ctx.fillStyle = '#242b34'; ctx.fillRect(INTERCOM.x - 34, INTERCOM.y - 24, 68, 34);
+    ctx.fillStyle = '#526170'; ctx.fillRect(INTERCOM.x - 28, INTERCOM.y - 18, 18, 12);
+    ctx.fillStyle = '#7bdcff'; ctx.fillRect(INTERCOM.x - 25, INTERCOM.y - 15, 12, 6);
+    ctx.fillStyle = '#45505d'; ctx.fillRect(INTERCOM.x - 5, INTERCOM.y - 19, 20, 15);
+    ctx.fillStyle = '#ffb84d'; ctx.fillRect(INTERCOM.x + 2, INTERCOM.y - 15, 5, 5);
+    ctx.fillStyle = '#3a4652'; ctx.fillRect(INTERCOM.x - 10, INTERCOM.y + 16, 20, 12);
+    ctx.fillStyle = '#a8b7c8'; ctx.fillRect(INTERCOM.x - 3, INTERCOM.y + 20, 6, 4);
+    ctx.fillStyle = '#ff5d52'; ctx.beginPath(); ctx.arc(INTERCOM.x + 27, INTERCOM.y - 27, 5, 0, TAU); ctx.fill();
+    ctx.fillStyle = '#9fe6ff'; ctx.font = 'bold 10px system-ui'; ctx.textAlign = 'center'; ctx.fillText('ИНТЕРКОМ', INTERCOM.x, INTERCOM.y + 35); ctx.textAlign = 'left';
+  }
+  if (explored[Math.floor(ALPHA_PAD.y / T) * MW + Math.floor(ALPHA_PAD.x / T)]){
+    ctx.strokeStyle = '#ff6a3a'; ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.arc(ALPHA_PAD.x, ALPHA_PAD.y, ALPHA_PAD.r * 0.6, 0, TAU); ctx.stroke();
+    ctx.fillStyle = 'rgba(255,106,58,.25)'; ctx.fill();
+  }
+}
+
+function camPolygon(c){
+  const pts = [[c.x, c.y]];
+  const n = 22;
+  for (let i = 0; i <= n; i++){
+    const fov = c.fov || Math.PI;
+    const a = c.cur - fov / 2 + i / n * fov;
+    const d = castRay(c.x, c.y, a, c.range, false);
+    pts.push([c.x + Math.cos(a) * d, c.y + Math.sin(a) * d]);
+  }
+  return pts;
+}
+function drawCamCones(){
+  G.cams.forEach(c => {
+    if (c.dead) return;
+    if (!explored[Math.floor(c.y / T) * MW + Math.floor(c.x / T)]) return;
+    const pts = camPolygon(c);
+    ctx.beginPath(); ctx.moveTo(pts[0][0], pts[0][1]);
+    for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i][0], pts[i][1]);
+    ctx.closePath();
+    ctx.fillStyle = c.sees ? 'rgba(255,60,60,.26)' : 'rgba(255,200,80,.07)'; ctx.fill();
+    ctx.fillStyle = c.sees ? '#ff4444' : '#b8c2d0';
+    ctx.beginPath(); ctx.arc(c.x, c.y, 6, 0, TAU); ctx.fill();
+    ctx.strokeStyle = '#0a0c10'; ctx.lineWidth = 2; ctx.stroke();
+  });
+}
+
+/* Тактический top-down спрайт: силуэт, броня, шлем, конечности и оружие. */
+function drawCharacter(x,y,angle,kind,hurt=false){
+  if (kind === 'scientist' || kind === 'engineer'){
+    const isSci = kind === 'scientist';
+    const c = isSci
+      ? { body: '#dce3ea', inner: '#5a6e82', head: '#d8b798', hat: '#46525e', limb: '#2b333d', edge: '#8aa0b5', accent: '#62c4f0' }
+      : { body: '#303742', inner: '#e07218', head: '#d4b292', hat: '#e57b1c', limb: '#1f252d', edge: '#f5d07a', accent: '#ffcf70' };
+    ctx.save(); ctx.translate(x, y); ctx.rotate(angle);
+    // Тень и ботинки — единые пропорции с игроком/охраной/Epsilon-11
+    ctx.fillStyle = 'rgba(0,0,0,.42)'; ctx.beginPath(); ctx.ellipse(-1, 3, 14, 10, 0, 0, TAU); ctx.fill();
+    ctx.fillStyle = c.limb; ctx.strokeStyle = '#10151b'; ctx.lineWidth = 1.5;
+    ctx.fillRect(-8, -8, 5, 12); ctx.strokeRect(-8, -8, 5, 12); ctx.fillRect(-8, 3, 5, 7); ctx.strokeRect(-8, 3, 5, 7);
+    ctx.fillRect(4, -8, 5, 12); ctx.strokeRect(4, -8, 5, 12); ctx.fillRect(4, 3, 5, 7); ctx.strokeRect(4, 3, 5, 7);
+    // Корпус: белый халат (учёный) или тёмная форма с оранжевым жилетом (инженер)
+    ctx.fillStyle = hurt ? '#9b3939' : c.body; ctx.beginPath(); ctx.roundRect(-7, -10, 15, 20, 4); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = c.inner; ctx.fillRect(-5, -8, 11, 15); ctx.strokeRect(-5, -8, 11, 15);
+    if (isSci){
+      // Полы белого халата поверх рубашки
+      ctx.fillStyle = hurt ? '#9b3939' : '#e6ecf2';
+      ctx.fillRect(-5, -8, 11, 5); ctx.fillRect(-5, 2, 11, 5);
+      ctx.fillStyle = c.accent; ctx.globalAlpha = .55; ctx.fillRect(-2, -6, 2, 3); ctx.globalAlpha = 1; // бейдж
+    } else {
+      // Светоотражающие полосы на оранжевом жилете
+      ctx.fillStyle = c.edge; ctx.globalAlpha = .8;
+      ctx.fillRect(-3, -7, 2, 13); ctx.fillRect(2, -7, 2, 13);
+      ctx.globalAlpha = 1;
+    }
+    // Руки вперёд в той же технике, что у охраны
+    ctx.strokeStyle = c.body; ctx.lineWidth = 5; ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(2, -7); ctx.lineTo(9, -3); ctx.lineTo(12, 1); ctx.moveTo(2, 6); ctx.lineTo(8, 3); ctx.lineTo(12, 1); ctx.stroke();
+    if (isSci){
+      // Научный планшет в руках
+      ctx.fillStyle = '#1b2430'; ctx.strokeStyle = '#10151b'; ctx.lineWidth = 1;
+      ctx.fillRect(8, -5, 8, 11); ctx.strokeRect(8, -5, 8, 11);
+      ctx.fillStyle = '#7ad4f5'; ctx.fillRect(9.5, -3.5, 5, 8);
+    } else {
+      // Разводной ключ в руках
+      ctx.fillStyle = '#9aa6b2'; ctx.strokeStyle = '#10151b'; ctx.lineWidth = 1;
+      ctx.fillRect(7, -1.5, 13, 3); ctx.strokeRect(7, -1.5, 13, 3);
+      ctx.fillStyle = '#c4cfd9'; ctx.fillRect(18, -3.5, 4, 7); ctx.strokeRect(18, -3.5, 4, 7);
+    }
+    // Голова и головной убор в том же стиле, что у охраны/Epsilon-11
+    ctx.fillStyle = c.head; ctx.strokeStyle = '#10151b'; ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.arc(1, 0, 6.2, 0, TAU); ctx.fill(); ctx.stroke();
+    if (isSci){
+      // Волосы + аккуратные очки
+      ctx.fillStyle = c.hat; ctx.beginPath(); ctx.arc(-0.5, 0, 5.8, Math.PI * 0.45, Math.PI * 1.55); ctx.fill();
+      ctx.fillStyle = '#2d4e66'; ctx.fillRect(4.2, -3.8, 2.2, 3); ctx.fillRect(4.2, 0.8, 2.2, 3);
+      ctx.fillStyle = '#9ad4f5'; ctx.globalAlpha = .7; ctx.fillRect(5, -3.2, 1.1, 1.8); ctx.fillRect(5, 1.4, 1.1, 1.8); ctx.globalAlpha = 1;
+    } else {
+      // Оранжевая защитная каска с козырьком и полосой
+      ctx.fillStyle = c.hat; ctx.beginPath(); ctx.ellipse(2, 0, 6.2, 6.6, 0, 0, TAU); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = c.accent; ctx.fillRect(5, -2.5, 2.5, 5);
+      ctx.fillStyle = '#fff'; ctx.globalAlpha = .3; ctx.fillRect(-3, -3.5, 4.5, 1.8); ctx.globalAlpha = 1;
+    }
+    ctx.restore();
+    return;
+  }
+  const player=kind==='player', eps=kind==='eps';
+  const colors=player?{body:'#6b7058',vest:'#343a30',helmet:'#555b46',limb:'#454b3b',edge:'#b8b99a',gun:'#171b20'}:
+    eps?{body:'#26382d',vest:'#18251e',helmet:'#394c3a',limb:'#202b23',edge:'#8da58a',gun:'#101713'}:
+       {body:'#385b83',vest:'#263c58',helmet:'#4d6c91',limb:'#263e5a',edge:'#a7c3df',gun:'#151c25'};
+  ctx.save(); ctx.translate(x,y); ctx.rotate(angle);
+  // Ground shadow and boots
+  ctx.fillStyle='rgba(0,0,0,.42)'; ctx.beginPath(); ctx.ellipse(-1,3,14,10,0,0,TAU); ctx.fill();
+  ctx.fillStyle=colors.limb; ctx.strokeStyle='#10151b'; ctx.lineWidth=1.5;
+  ctx.fillRect(-8,-8,5,12); ctx.strokeRect(-8,-8,5,12); ctx.fillRect(-8,3,5,7); ctx.strokeRect(-8,3,5,7);
+  ctx.fillRect(4,-8,5,12); ctx.strokeRect(4,-8,5,12); ctx.fillRect(4,3,5,7); ctx.strokeRect(4,3,5,7);
+  // Torso / plate carrier
+  ctx.fillStyle=hurt?'#9b3939':colors.body; ctx.beginPath(); ctx.roundRect(-7,-10,15,20,4); ctx.fill(); ctx.stroke();
+  ctx.fillStyle=colors.vest; ctx.fillRect(-5,-8,11,15); ctx.strokeRect(-5,-8,11,15);
+  ctx.fillStyle=colors.edge; ctx.globalAlpha=.35; ctx.fillRect(-3,-6,2,11); ctx.fillRect(2,-6,2,11); ctx.globalAlpha=1;
+  // Arms + weapon held forward
+  ctx.strokeStyle=colors.body; ctx.lineWidth=5; ctx.lineCap='round';
+  ctx.beginPath(); ctx.moveTo(2,-7); ctx.lineTo(9,-3); ctx.lineTo(12,2); ctx.moveTo(2,6); ctx.lineTo(8,3); ctx.lineTo(12,2); ctx.stroke();
+  ctx.fillStyle=colors.gun; ctx.fillRect(7,-1,17,4); ctx.fillRect(11,2,4,5); ctx.fillStyle='#59616b'; ctx.fillRect(20,-1,4,2);
+  // Helmet/head with visor and distinct shoulder patches
+  ctx.fillStyle=colors.body; ctx.beginPath(); ctx.arc(1,0,6.2,0,TAU); ctx.fill(); ctx.stroke();
+  ctx.fillStyle=colors.helmet; ctx.beginPath(); ctx.ellipse(2,0,6,6.5,0,0,TAU); ctx.fill(); ctx.stroke();
+  ctx.fillStyle=eps?'#c58a43':player?'#c7b879':'#c6d6e5'; ctx.fillRect(5,-2,3,4);
+  ctx.fillStyle=colors.edge; ctx.globalAlpha=.45; ctx.fillRect(-3,-4,4,1.5); ctx.globalAlpha=1;
+  ctx.restore();
+}
+function drawGatesAndElevators(){
+  gates.forEach(gt => {
+    // 1) Лифт эвакуации внутри помещения Gate
+    const el = gt.elevator;
+    const elTileX = Math.floor(el.x / T), elTileY = Math.floor(el.y / T);
+    if (explored[elTileY * MW + elTileX] || seen(el.x, el.y)){
+      const s = el.r * 1.65;
+      ctx.save();
+      ctx.translate(el.x, el.y);
+      // Видимая зона эвакуации вокруг лифта (игрок должен оставаться внутри)
+      const zR = el.r + 26;
+      const pulse = el.state === 'evacuating' ? 0.45 + 0.35 * Math.sin(now * 8) : 0.25;
+      ctx.strokeStyle = el.state === 'evacuating' ? 'rgba(255,210,60,' + pulse.toFixed(2) + ')' : 'rgba(102,255,153,' + pulse.toFixed(2) + ')';
+      ctx.lineWidth = el.state === 'evacuating' ? 3 : 2;
+      ctx.beginPath(); ctx.arc(0, 0, zR, 0, TAU); ctx.stroke();
+      ctx.fillStyle = '#1b222a';
+      ctx.fillRect(-s/2, -s/2, s, s);
+      ctx.strokeStyle = el.state === 'evacuating' ? '#ffd23c' : el.state === 'done' ? '#66ff99' : '#66d19a';
+      ctx.lineWidth = 3;
+      ctx.strokeRect(-s/2, -s/2, s, s);
+      // Створки кабины лифта
+      const doorShift = el.state === 'evacuating' ? Math.sin(now * 6) * 1.5 : 0;
+      ctx.fillStyle = '#2d3743';
+      ctx.fillRect(-s/2 + 6, -s/2 + 6, s/2 - 8, s - 12);
+      ctx.fillRect(2, -s/2 + 6, s/2 - 8, s - 12);
+      ctx.strokeStyle = '#8da0b3';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath(); ctx.moveTo(doorShift, -s/2 + 6); ctx.lineTo(doorShift, s/2 - 6); ctx.stroke();
+      // Индикатор над лифтом
+      const beacon = el.state === 'evacuating' ? (Math.sin(now * 10) > 0 ? '#ffd23c' : '#ff8a2a') : '#66ff99';
+      ctx.fillStyle = beacon;
+      ctx.beginPath(); ctx.arc(0, -s/2 - 7, 4, 0, TAU); ctx.fill();
+      ctx.fillStyle = '#dfffe9';
+      ctx.font = 'bold 9px system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('ЛИФТ', 0, -2);
+      ctx.font = 'bold 7px system-ui, sans-serif';
+      ctx.fillStyle = '#a8c8b8';
+      ctx.fillText('ПОВЕРХНОСТЬ', 0, 9);
+      ctx.fillText(gt.name.toUpperCase(), 0, s/2 + 12);
+      if (el.state === 'evacuating'){
+        ctx.fillStyle = 'rgba(0,0,0,.75)';
+        ctx.fillRect(-s/2, s/2 + 16, s, 8);
+        ctx.fillStyle = '#ffd23c';
+        ctx.fillRect(-s/2 + 1, s/2 + 17, (s - 2) * clamp(el.progress, 0, 1), 6);
+      }
+      ctx.restore();
+    }
+
+    // 2) Единые массивные двухклеточные гермоворота Gate
+    const vis = gt.tiles.some(t => explored[t.y * MW + t.x]);
+    if (!vis) return;
+    const minX = Math.min(...gt.tiles.map(t => t.x)) * T;
+    const minY = Math.min(...gt.tiles.map(t => t.y)) * T;
+    const totalW = T;
+    const totalH = T * gt.tiles.length; // ровно 2 клетки (80 px)
+    const prog = clamp(gt.openProgress, 0, 1);
+    const leafH = (totalH / 2) * (1 - prog * 0.92);
+
+    ctx.save();
+    // Порог / направляющие
+    ctx.fillStyle = '#181e26';
+    ctx.fillRect(minX, minY, totalW, totalH);
+    // Предупреждающая разметка по краям проёма
+    ctx.fillStyle = '#c89b2d';
+    ctx.fillRect(minX + 1, minY, 4, totalH);
+    ctx.fillRect(minX + totalW - 5, minY, 4, totalH);
+
+    // Створки раздвигаются от центра вверх и вниз
+    const statusCol = gt.state === 'open' ? '#4de088' : gt.state === 'opening' ? '#ffd23c' : '#e05050';
+    if (prog < 1){
+      // Верхняя створка
+      ctx.fillStyle = '#39434f';
+      ctx.fillRect(minX + 5, minY, totalW - 10, leafH);
+      ctx.strokeStyle = '#6c7a89'; ctx.lineWidth = 2;
+      ctx.strokeRect(minX + 6, minY + 1, totalW - 12, Math.max(2, leafH - 2));
+      // Нижняя створка
+      ctx.fillStyle = '#39434f';
+      ctx.fillRect(minX + 5, minY + totalH - leafH, totalW - 10, leafH);
+      ctx.strokeRect(minX + 6, minY + totalH - leafH + 1, totalW - 12, Math.max(2, leafH - 2));
+      // Световая полоса блокировки
+      ctx.fillStyle = statusCol;
+      ctx.fillRect(minX + 14, minY + leafH - 4, totalW - 28, 3);
+      ctx.fillRect(minX + 14, minY + totalH - leafH + 1, totalW - 28, 3);
+    } else {
+      // Полностью открытый 2-клеточный проход с зелёной индикацией
+      ctx.fillStyle = 'rgba(77,224,136,.16)';
+      ctx.fillRect(minX + 5, minY, totalW - 10, totalH);
+      ctx.fillStyle = '#4de088';
+      ctx.fillRect(minX + 6, minY + 2, totalW - 12, 4);
+      ctx.fillRect(minX + 6, minY + totalH - 6, totalW - 12, 4);
+    }
+
+    // Подпись ворот (единый объект)
+    ctx.fillStyle = statusCol;
+    ctx.font = 'bold 8px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(gt.name, gt.cx, minY - 6);
+    if (gt.state === 'closed'){
+      ctx.fillStyle = '#f5e7c8';
+      ctx.fillText('L' + gt.req, gt.cx, gt.cy + 3);
+    } else if (gt.state === 'opening'){
+      ctx.fillStyle = 'rgba(0,0,0,.78)';
+      ctx.fillRect(minX - 6, minY + totalH + 4, totalW + 12, 7);
+      ctx.fillStyle = '#ffd23c';
+      ctx.fillRect(minX - 5, minY + totalH + 5, (totalW + 10) * prog, 5);
+    }
+    ctx.textAlign = 'left';
+    ctx.restore();
+  });
+}
+
+function drawWorldThings(){
+  const P = G.p;
+  drawGatesAndElevators();
+  if(G.breakers) G.breakers.forEach(b=>{
+  if(!seen(b.x,b.y)) return;
+  ctx.fillStyle = b.on ? '#59634e' : '#262b31';
+  ctx.fillRect(b.x-9, b.y-13, 18, 26);
+  ctx.strokeStyle = b.required ? '#ff5a5a' : '#aab4bd';
+  ctx.lineWidth = b.required ? 2 : 1;
+  ctx.strokeRect(b.x-9, b.y-13, 18, 26);
+  ctx.fillStyle = b.on ? '#8cff75' : '#e35b55';
+  ctx.fillRect(b.x-3, b.y-5, 6, 10);
+  ctx.fillStyle = b.required ? '#ff9a8a' : '#d5dbe2';
+  ctx.font = '7px system-ui';
+  ctx.textAlign = 'center';
+  ctx.fillText('Q' + b.id, b.x, b.y + 20);
+});
+if (seen(POWER_PANEL.x, POWER_PANEL.y)){
+  ctx.fillStyle = '#151a20';
+  ctx.fillRect(POWER_PANEL.x - 62, POWER_PANEL.y - 20, 124, 42);
+  ctx.strokeStyle = '#7e9aaf'; ctx.lineWidth = 1.5;
+  ctx.strokeRect(POWER_PANEL.x - 62, POWER_PANEL.y - 20, 124, 42);
+  ctx.fillStyle = '#ff9a8a';
+  ctx.font = 'bold 9px system-ui';
+  ctx.textAlign = 'center';
+  ctx.fillText('ГЛАВНЫЙ ЩИТ:', POWER_PANEL.x, POWER_PANEL.y - 6);
+  const reqIds = G.breakers.filter(b => b.required).map(b => 'Q' + b.id).join(' ') || '—';
+  ctx.fillStyle = '#e7edf5';
+  ctx.font = 'bold 12px system-ui';
+  ctx.fillText(reqIds, POWER_PANEL.x, POWER_PANEL.y + 12);
+  ctx.textAlign = 'left';
+}
+  furniture.forEach(f=>{ if(!seen(f.x,f.y))return; ctx.save(); ctx.translate(f.x,f.y); ctx.fillStyle='rgba(0,0,0,.35)';ctx.fillRect(-f.w/2+3,-f.h/2+5,f.w,f.h); ctx.fillStyle=f.searched?'#252a30':({desk:'#343c46',locker:'#46515d',workbench:'#3d454b',cabinet:'#4b5057',shelf:'#4a4034',crate:'#6b5439',bed:'#4b535d'}[f.type]||'#343c46');ctx.fillRect(-f.w/2,-f.h/2,f.w,f.h);ctx.strokeStyle='#8794a2';ctx.lineWidth=1.5;ctx.strokeRect(-f.w/2,-f.h/2,f.w,f.h); if(f.type==='shelf'){ctx.strokeStyle='#a18b68';for(let yy=-f.h/2+8;yy<f.h/2;yy+=10){ctx.beginPath();ctx.moveTo(-f.w/2+2,yy);ctx.lineTo(f.w/2-2,yy);ctx.stroke();}}else if(f.type==='crate'){ctx.strokeStyle='#a98a5d';ctx.beginPath();ctx.moveTo(-f.w/2,-f.h/2);ctx.lineTo(f.w/2,f.h/2);ctx.moveTo(f.w/2,-f.h/2);ctx.lineTo(-f.w/2,f.h/2);ctx.stroke();}else{ctx.fillStyle='#9bb0c2';ctx.fillRect(-f.w/2+4,-f.h/2+4,f.w-8,3);} if(f.searchable){ctx.fillStyle=f.searched?'#7b858f':'#e0bd67';ctx.font='bold 8px system-ui';ctx.textAlign='center';ctx.fillText(f.searched?'ОБЫСКАНО':'E · ОБЫСК',0,f.h/2+10);}ctx.restore(); });
+  if (seen(ALPHA_PAD.x, ALPHA_PAD.y)){ ctx.save(); ctx.translate(ALPHA_PAD.x,ALPHA_PAD.y); const pulse = 0.55 + 0.45 * Math.sin(now * 5); ctx.strokeStyle='rgba(255,90,66,' + pulse.toFixed(2) + ')'; ctx.lineWidth=2; ctx.beginPath(); ctx.arc(0,0,ALPHA_PAD.r,0,TAU); ctx.stroke(); ctx.fillStyle='#151a20'; ctx.fillRect(-22,-19,44,38); ctx.strokeStyle='#ff5a42'; ctx.lineWidth=3; ctx.strokeRect(-22,-19,44,38); ctx.fillStyle='#b8e4ef'; ctx.fillRect(-13,-11,26,13); ctx.fillStyle='#ff5a42'; ctx.beginPath(); ctx.arc(0,10,4.5,0,TAU); ctx.fill(); ctx.fillStyle='#ffd2c2'; ctx.font='bold 9px system-ui'; ctx.textAlign='center'; ctx.fillText('АЛЬФА',0,-26); ctx.restore(); }
+  G.items.forEach(it => {
+    if (it.taken || !seen(it.x, it.y)) return;
+    if (it.kind === 'med'){ ctx.fillStyle = '#eaf2ee'; ctx.fillRect(it.x - 8, it.y - 8, 16, 16); ctx.fillStyle = '#d33'; ctx.fillRect(it.x - 2, it.y - 6, 4, 12); ctx.fillRect(it.x - 6, it.y - 2, 12, 4); }
+    else if (it.kind === 'adrenaline'){ ctx.save(); ctx.translate(it.x, it.y); ctx.fillStyle = 'rgba(0,0,0,.45)'; ctx.fillRect(-5, -10, 10, 20); ctx.fillStyle = '#14303c'; ctx.strokeStyle = '#5be8ff'; ctx.lineWidth = 1.5; ctx.fillRect(-4, -9, 8, 18); ctx.strokeRect(-4, -9, 8, 18); ctx.fillStyle = '#5be8ff'; ctx.fillRect(-2, -6, 4, 10); ctx.fillStyle = '#e8fbff'; ctx.fillRect(-1, -13, 2, 4); ctx.fillStyle = '#9cf2ff'; ctx.font = 'bold 7px system-ui'; ctx.textAlign = 'center'; ctx.fillText('АДР', 0, -15); ctx.restore(); }
+    else if (it.kind === 'ammo'){ ctx.fillStyle = '#c9a23a'; ctx.fillRect(it.x - 7, it.y - 5, 14, 10); ctx.fillStyle = '#6b5214'; ctx.fillRect(it.x - 7, it.y - 1, 14, 2); }
+    else if (it.kind === 'mp5'){ ctx.save(); ctx.translate(it.x, it.y); ctx.fillStyle = 'rgba(0,0,0,.45)'; ctx.fillRect(-13, -5, 26, 12); ctx.fillStyle = '#222830'; ctx.strokeStyle = '#8fa3b8'; ctx.lineWidth = 1.2; ctx.fillRect(-12, -4, 24, 6); ctx.strokeRect(-12, -4, 24, 6); ctx.fillRect(-2, 2, 4, 6); ctx.fillStyle = '#ffe08a'; ctx.font = 'bold 7px system-ui'; ctx.textAlign = 'center'; ctx.fillText('MP-5', 0, -7); ctx.restore(); }
+    else if (it.kind === 'armor'){ ctx.save(); ctx.translate(it.x, it.y); ctx.fillStyle = 'rgba(0,0,0,.45)'; ctx.fillRect(-9, -9, 18, 19); ctx.fillStyle = '#2d4b66'; ctx.strokeStyle = '#7ad4f5'; ctx.lineWidth = 1.6; ctx.fillRect(-8, -8, 16, 16); ctx.strokeRect(-8, -8, 16, 16); ctx.fillStyle = '#bfeaff'; ctx.font = 'bold 7px system-ui'; ctx.textAlign = 'center'; ctx.fillText('БРОНЯ', 0, -11); ctx.restore(); }
+    else if (it.kind.startsWith('card')){ const lv=Number(it.kind.slice(4)), col=['','#43b8ff','#e0b84c','#c17aff'][lv]; ctx.save(); ctx.translate(it.x,it.y); ctx.rotate(-0.18); ctx.fillStyle='rgba(0,0,0,.45)'; ctx.fillRect(-11,-7,24,16); ctx.fillStyle=col; ctx.fillRect(-12,-8,24,16); ctx.fillStyle='#10151d'; ctx.fillRect(-8,-4,16,8); ctx.fillStyle=col; ctx.font='900 9px system-ui'; ctx.textAlign='center'; ctx.fillText('L'+lv,0,3); ctx.fillStyle='#fff'; ctx.fillRect(7,-6,2,2); ctx.restore(); }
+    else { ctx.fillStyle = '#3ad07a'; ctx.fillRect(it.x - 9, it.y - 6, 18, 12); ctx.fillStyle = '#0c3'; ctx.fillRect(it.x - 6, it.y - 3, 7, 3); }
+  });
+  G.bodies.forEach(b => {
+    if (!seen(b.x, b.y)) return;
+    ctx.fillStyle = b.kind === 'eps' ? '#1b2a1c' : b.kind === 'scientist' ? '#cfd8e3' : b.kind === 'engineer' ? '#3a3026' : '#2a3a5c';
+    ctx.beginPath(); ctx.ellipse(b.x, b.y, 12, 8, 0.6, 0, TAU); ctx.fill();
+    ctx.fillStyle = 'rgba(160,20,20,.7)'; ctx.beginPath(); ctx.arc(b.x + 3, b.y + 2, 5, 0, TAU); ctx.fill();
+  });
+  allNpc().forEach(e => {
+    if (e.dead || !seen(e.x, e.y)) return;
+    drawCharacter(e.x,e.y,e.ang,e.kind,e.hurt>0);
+    if (e.hp < e.maxHp){ ctx.fillStyle = '#300'; ctx.fillRect(e.x - 12, e.y - 20, 24, 3); ctx.fillStyle = '#e44'; ctx.fillRect(e.x - 12, e.y - 20, 24 * e.hp / e.maxHp, 3); }
+    const mark = (e.state === 'combat' || e.state === 'melee') ? '!' : e.state === 'challenge' ? '!' : (e.state === 'investigate' || e.state === 'search') ? '?' : e.state === 'intercom' ? '☎' : '';
+    if (mark){ ctx.fillStyle = (e.state === 'combat' || e.state === 'melee') ? '#ff5050' : '#ffd23c'; ctx.font = 'bold 16px system-ui'; ctx.textAlign = 'center'; ctx.fillText(mark, e.x, e.y - 26); }
+  });
+  G.tracers.forEach(t => { ctx.strokeStyle = t.c; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(t.x1, t.y1); ctx.lineTo(t.x2, t.y2); ctx.stroke(); });
+  if (!P.dead){
+    drawCharacter(P.x,P.y,P.ang,'player',P.hurt>0);
+  }
+}
+
+/* HUD и кнопки */
+let az5SysPauseBound = false;
+let az5UsingSysPause = false;
+function closeAz5SysPause(){
+  az5UsingSysPause = false;
+  const ps = typeof document !== 'undefined' ? document.getElementById('pauseScreen') : null;
+  if (ps) ps.classList.add('hidden');
+}
+function bindAz5SysPause(){
+  if (az5SysPauseBound || typeof document === 'undefined') return;
+  const resBtn = document.getElementById('pauseResume');
+  const exitBtn = document.getElementById('pauseExit');
+  if (resBtn){
+    resBtn.addEventListener('click', (ev) => {
+      if (!az5UsingSysPause) return;
+      ev.stopImmediatePropagation();
+      ev.preventDefault();
+      closeAz5SysPause();
+      if (G && !G.end) G.paused = false;
+    }, true);
+  }
+  if (exitBtn){
+    exitBtn.addEventListener('click', (ev) => {
+      if (!az5UsingSysPause) return;
+      ev.stopImmediatePropagation();
+      ev.preventDefault();
+      closeAz5SysPause();
+      finish();
+    }, true);
+  }
+  az5SysPauseBound = true;
+}
+function toggleAz5Pause(){
+  if (!G || G.end) return;
+  const ps = typeof document !== 'undefined' ? document.getElementById('pauseScreen') : null;
+  if (!G.paused){
+    G.paused = true;
+    if (ps){
+      bindAz5SysPause();
+      az5UsingSysPause = true;
+      ps.classList.remove('hidden');
+    }
+  } else {
+    G.paused = false;
+    if (ps && az5UsingSysPause) closeAz5SysPause();
+  }
+}
+function btnPos(){
+  const cc = (typeof window !== 'undefined' && window.ControlsCfg && typeof window.ControlsCfg.get === 'function') ? window.ControlsCfg.get() : null;
+  const sc = (cc && cc.enabled) ? Math.min(1.35, Math.max(0.8, cc.scale || 1)) : 1;
+  const mir = !!(cc && cc.enabled && cc.mirror);
+  const bottom = Math.max(250, cssH - 54);
+  const fx = mir ? Math.round(58 * sc) : cssW - Math.round(58 * sc);
+  const rx = mir ? Math.round(142 * sc) : cssW - Math.round(142 * sc);
+  return {
+    fire: { x: fx, y: bottom - Math.round(52 * sc), r: Math.round(38 * sc) },
+    reload: { x: rx, y: bottom - Math.round(52 * sc), r: Math.round(30 * sc) },
+    use: { x: fx, y: bottom - Math.round(132 * sc), r: Math.round(31 * sc) },
+    exit: { x: 30, y: 30, r: 20 },
+    pause: { x: cssW - 102, y: 30, r: 20 },
+    history: { x: cssW - 56, y: 30, r: 22 }
+  };
+}
+
+function drawHUD(){
+  const P = G.p, B = btnPos();
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.textAlign = 'left'; ctx.font = '600 13px system-ui, sans-serif';
+
+  if (P.hurt > 0){ ctx.fillStyle = 'rgba(200,0,0,' + (P.hurt * 0.9) + ')'; ctx.fillRect(0, 0, cssW, cssH); }
+
+  /* верхняя панель */
+  const lvl = awareness();
+  const names = ['Не обнаружен', 'Контакт', 'Тревога', 'МОГ в комплексе', 'Критическая угроза'];
+  const cols = ['#7fe39a', '#ffd23c', '#ff9a3a', '#ff5a5a', '#ff2a6a'];
+  ctx.fillStyle = 'rgba(8,10,14,.72)'; ctx.fillRect(58, 8, cssW - 66, 46);
+  const rightEdge = B.pause.x - B.pause.r - 8;
+  const topRightTxt = G.mogaT > 0 ? 'Epsilon-11: ' + Math.ceil(G.mogaT) + ' с' : '';
+  const botRightTxt = P.spawnGrace > 0 ? 'Адаптация: ' + Math.ceil(P.spawnGrace) + ' с'
+    : (G.cas.ev > 0.3 ? 'C.A.S.S.I.E.: ' + Math.min(99, Math.round(G.cas.ev / CFG.CASSIE_LIMIT * 100)) + '%' : '');
+  const topLeftMaxW = Math.max(80, rightEdge - 68 - (topRightTxt ? ctx.measureText(topRightTxt).width + 10 : 0));
+  const botLeftMaxW = Math.max(80, rightEdge - 68 - (botRightTxt ? ctx.measureText(botRightTxt).width + 10 : 0));
+  ctx.fillStyle = cols[lvl]; ctx.fillText('Угроза ' + lvl + ': ' + names[lvl], 68, 26, topLeftMaxW);
+  ctx.fillStyle = '#9aa6b6'; ctx.fillText(P.room >= 0 ? ROOMS[P.room].n : '', 68, 44, botLeftMaxW);
+  ctx.textAlign = 'right';
+  if (topRightTxt){ ctx.fillStyle = '#ff6a6a'; ctx.fillText(topRightTxt, rightEdge, 26); }
+  if (botRightTxt){ ctx.fillStyle = '#c9d2de'; ctx.fillText(botRightTxt, rightEdge, 44); }
+  ctx.textAlign = 'left';
+
+  /* Схематичная мини-карта (без NPC и лута; только открытые комнаты и главные точки) */
+  {
+    const mmW = Math.min(132, Math.max(96, Math.round(cssW * 0.28)));
+    const mmH = Math.round(mmW * (MH / MW));
+    const mmX = 12, mmY = cssH - (P.armor > 0 ? 74 : 60) - mmH - 6;
+    const sx = mmW / MW, sy = mmH / MH;
+    ctx.fillStyle = 'rgba(8,10,14,.78)';
+    ctx.fillRect(mmX, mmY, mmW, mmH);
+    ctx.strokeStyle = 'rgba(130,155,185,.35)'; ctx.lineWidth = 1;
+    ctx.strokeRect(mmX, mmY, mmW, mmH);
+    for (let ty = 0; ty < MH; ty++){
+      for (let tx = 0; tx < MW; tx++){
+        const i = ty * MW + tx;
+        if (!explored[i] || grid[i]) continue;
+        ctx.fillStyle = roomAt[i] === -3 ? '#59c78a' : roomAt[i] === -2 ? '#8ea0b2' : '#3a4a5e';
+        ctx.fillRect(mmX + tx * sx, mmY + ty * sy, Math.ceil(sx), Math.ceil(sy));
+      }
+    }
+    // Маркеры главных помещений (показываются когда комната хотя бы частично исследована)
+    const roomExplored = (rid) => {
+      const r = ROOMS[rid]; if (!r) return false;
+      for (let y = r.y; y < r.y + r.h; y++) for (let x = r.x; x < r.x + r.w; x++){ if (explored[y * MW + x]) return true; }
+      return false;
+    };
+    const drawMark = (rid, lbl, col) => {
+      if (!roomExplored(rid)) return;
+      const r = ROOMS[rid];
+      ctx.fillStyle = col;
+      ctx.font = 'bold 8px system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(lbl, mmX + (r.x + r.w / 2) * sx, mmY + (r.y + r.h / 2) * sy + 3);
+    };
+    drawMark(ROOM.ALPHA, 'A', '#ff6a5a');
+    drawMark(ROOM.POWER, '⚡', '#ffd24d');
+    drawMark(ROOM.GATE_A, 'Gate A', '#66ff99');
+    drawMark(ROOM.GATE_B, 'Gate B', '#66ff99');
+    // Позиция игрока
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.arc(mmX + (P.x / T) * sx, mmY + (P.y / T) * sy, 2.2, 0, TAU);
+    ctx.fill();
+    ctx.textAlign = 'left';
+  }
+
+  /* HP, броня и патроны */
+  const bw = Math.min(180, cssW * 0.45);
+  const hasArm = P.armor > 0;
+  const hpBoxH = hasArm ? 58 : 44;
+  const hpBoxY = cssH - hpBoxH - 12;
+  ctx.fillStyle = 'rgba(8,10,14,.72)'; ctx.fillRect(12, hpBoxY, bw + 12, hpBoxH);
+  let barY = hpBoxY + 8;
+  if (hasArm){
+    ctx.fillStyle = '#183044'; ctx.fillRect(18, barY, bw, 8);
+    ctx.fillStyle = '#4fc3f7'; ctx.fillRect(18, barY, bw * clamp(P.armor / CFG.ARMOR_MAX, 0, 1), 8);
+    barY += 12;
+  }
+  ctx.fillStyle = '#3a1414'; ctx.fillRect(18, barY, bw, 10);
+  ctx.fillStyle = P.hp > 35 ? '#4bd06a' : '#e04a4a'; ctx.fillRect(18, barY, bw * Math.max(0, P.hp) / CFG.PLAYER_HP, 10);
+  const wName = P.activeWeapon === 'mp5' ? 'MP-5' : 'ПМ';
+  ctx.fillStyle = '#fff'; ctx.font = '600 12px system-ui, sans-serif';
+  ctx.fillText(P.reload > 0 ? 'Перезарядка…' : wName + ': ' + P.mag + ' / ' + P.reserve, 18, cssH - 20);
+  if (P.weapons && P.weapons.length > 1){
+    const wb = { x: 12 + bw + 18, y: cssH - 42, w: 62, h: 30 };
+    ctx.fillStyle = 'rgba(28,38,52,.85)'; ctx.fillRect(wb.x, wb.y, wb.w, wb.h);
+    ctx.strokeStyle = '#7ea2c4'; ctx.lineWidth = 1.5; ctx.strokeRect(wb.x, wb.y, wb.w, wb.h);
+    ctx.fillStyle = '#ffe08a'; ctx.font = '700 10px system-ui, sans-serif'; ctx.textAlign = 'center';
+    ctx.fillText(wName + ' ⇄', wb.x + wb.w / 2, wb.y + 19);
+    ctx.textAlign = 'left';
+  }
+  {
+    const ib = getItemBtns();
+    const mc = P.medkits || 0;
+    ctx.save();
+    ctx.globalAlpha = mc > 0 ? 1 : 0.45;
+    ctx.fillStyle = mc > 0 ? 'rgba(22,48,32,.90)' : 'rgba(20,26,34,.75)';
+    ctx.fillRect(ib.med.x, ib.med.y, ib.med.w, ib.med.h);
+    ctx.strokeStyle = mc > 0 ? '#7dffa0' : '#6c7c8c';
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(ib.med.x, ib.med.y, ib.med.w, ib.med.h);
+    ctx.fillStyle = mc > 0 ? '#7dffa0' : '#9aa8b8';
+    ctx.font = '900 15px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('+', ib.med.x + 14, ib.med.y + 20);
+    ctx.fillStyle = '#fff';
+    ctx.font = '700 11px system-ui, sans-serif';
+    ctx.fillText(String(mc), ib.med.x + 31, ib.med.y + 19);
+    ctx.restore();
+
+    const ac = P.adrenaline || 0;
+    if (ac > 0 || P.adrUseT > 0 || P.adrActiveT > 0){
+      const using = P.adrUseT > 0;
+      const active = P.adrActiveT > 0;
+      ctx.save();
+      ctx.fillStyle = active ? 'rgba(18,62,78,.94)' : using ? 'rgba(56,48,18,.94)' : 'rgba(18,40,52,.90)';
+      ctx.fillRect(ib.adr.x, ib.adr.y, ib.adr.w, ib.adr.h);
+      ctx.strokeStyle = active ? '#5be8ff' : using ? '#ffd24d' : '#4cc6e0';
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect(ib.adr.x, ib.adr.y, ib.adr.w, ib.adr.h);
+      ctx.textAlign = 'center';
+      ctx.fillStyle = active ? '#5be8ff' : using ? '#ffd24d' : '#a8f0ff';
+      ctx.font = '700 11px system-ui, sans-serif';
+      const lbl = using ? '…' + P.adrUseT.toFixed(1) : active ? '⚡' + Math.ceil(P.adrActiveT) : '⚡ ' + ac;
+      ctx.fillText(lbl, ib.adr.x + ib.adr.w / 2, ib.adr.y + 19);
+      ctx.restore();
+    }
+    ctx.textAlign = 'left';
+  }
+
+  /* Постоянная панель игрока: цель, карта доступа, питание, активная эвакуация */
+  const panelX = 58, panelW = Math.min(cssW - 66, 380);
+  const panelTop = 58;
+  const heldLv = heldCardLevel(P);
+  const cardColors = ['#9aa6b6', '#43b8ff', '#e0b84c', '#c17aff'];
+  const evacActive = !!(G.evac && G.evac.active);
+  const rowH = 19;
+  const panelRows = 2 + (G.powerOut ? 1 : 0) + (evacActive ? 1 : 0);
+  const panelH = 8 + panelRows * rowH;
+
+  ctx.fillStyle = 'rgba(8,10,14,.80)';
+  ctx.fillRect(panelX, panelTop, panelW, panelH);
+  ctx.strokeStyle = 'rgba(130,155,185,.25)'; ctx.lineWidth = 1;
+  ctx.strokeRect(panelX, panelTop, panelW, panelH);
+
+  let ry = panelTop + 17;
+  // Строка 1: цель
+  ctx.font = '600 12px system-ui, sans-serif';
+  ctx.fillStyle = '#d7c07a';
+  const objTxt = heldLv >= 3
+    ? 'Цель: Gate A/B (лифт) или «Альфа»'
+    : !P.key
+      ? 'Цель: найти ключ-карту (Level 3 — для Gate A/B)'
+      : 'Цель: «Альфа» или карта Level 3 для Gate A/B';
+  ctx.fillText(objTxt, panelX + 8, ry, panelW - 16);
+  ry += rowH;
+
+  // Строка 2: карта доступа (постоянная защищённая строка)
+  ctx.fillStyle = cardColors[heldLv] || '#c9d2de';
+  ctx.font = '700 12px system-ui, sans-serif';
+  ctx.fillText('Карта доступа: ' + (heldLv ? 'Level ' + heldLv : 'нет'), panelX + 8, ry, panelW - 16);
+  ry += rowH;
+
+  // Строка 3 (опционально): питание отключено — отдельной строкой, не перекрывает карту
+  if (G.powerOut){
+    ctx.fillStyle = '#ff7777';
+    ctx.font = '600 11px system-ui, sans-serif';
+    ctx.fillText('ПИТАНИЕ ОТКЛЮЧЕНО · КАМЕРЫ / C.A.S.S.I.E. ВЫКЛ', panelX + 8, ry, panelW - 16);
+    ry += rowH;
+  }
+
+  // Строка 4 (опционально): статус активной эвакуации через лифт
+  if (evacActive){
+    const left = Math.max(0, G.evac.duration - G.evac.elapsed).toFixed(1);
+    ctx.fillStyle = '#8dffb0';
+    ctx.font = '700 11px system-ui, sans-serif';
+    ctx.fillText('ЭВАКУАЦИЯ (' + G.evac.gateName + '): ' + left + ' с', panelX + 8, ry, panelW - 16);
+    ry += rowH;
+  }
+
+  // Контекстная подсказка у двери / гермоворот / лифта — под панелью
+  let hudBottomY = panelTop + panelH;
+  const closeGate = gates.map(gt => {
+    const dd = Math.min(...gt.tiles.map(t => dist(P.x, P.y, (t.x + 0.5) * T, (t.y + 0.5) * T)), dist(P.x, P.y, gt.cx, gt.cy));
+    return { gt, dd };
+  }).filter(v => v.dd < 64).sort((a, b) => a.dd - b.dd)[0];
+  const closeEl = gates.map(gt => ({ gt, dd: dist(P.x, P.y, gt.elevator.x, gt.elevator.y) }))
+    .filter(v => v.dd < v.gt.elevator.r + 28).sort((a, b) => a.dd - b.dd)[0];
+  const closeDoor = doors.map(d => ({d, dd:dist(P.x,P.y,d.x*T+T/2,d.y*T+T/2)})).filter(v=>v.dd<58).sort((a,b)=>a.dd-b.dd)[0];
+
+  const hintText = closeGate
+    ? (closeGate.gt.state === 'open'
+        ? closeGate.gt.name + ': ворота открыты'
+        : closeGate.gt.state === 'opening'
+          ? closeGate.gt.name + ': открытие... ' + Math.max(0, (1 - closeGate.gt.openProgress) * closeGate.gt.openTime).toFixed(1) + ' с'
+          : 'E: открыть ' + closeGate.gt.name + ' · Level ' + closeGate.gt.req)
+    : closeEl
+      ? (G.evac && G.evac.active
+          ? 'Эвакуация выполняется...'
+          : 'E: вызвать лифт ' + closeEl.gt.name + ' (эвакуация)')
+      : closeDoor
+        ? 'E: ' + (closeDoor.d.open ? 'закрыть дверь' : 'открыть дверь · ' + closeDoor.d.label)
+        : '';
+
+  if (hintText){
+    const hintY = hudBottomY + 4;
+    ctx.fillStyle = 'rgba(8,10,14,.76)';
+    ctx.fillRect(panelX, hintY, panelW, 20);
+    ctx.fillStyle = closeGate && closeGate.gt.state === 'closed' && heldLv < closeGate.gt.req ? '#ffcf78' : '#8dffb0';
+    ctx.font = '600 11px system-ui, sans-serif';
+    ctx.fillText(hintText, panelX + 8, hintY + 14, panelW - 16);
+    hudBottomY = hintY + 20;
+  }
+
+  /* Отдельная область журнала уведомлений Альфа/системы — строго ниже постоянной панели */
+  const msgFont = '600 12px system-ui, sans-serif';
+  const msgLineH = 16;
+  const maxMsgBoxW = Math.min(cssW - 24, 420);
+  const maxMsgTextW = maxMsgBoxW - 20;
+  const maxMsgBottom = cssH - 125;
+  let msgY = hudBottomY + 8;
+
+  const wrapMsg = (txt) => {
+    const words = txt.split(' ');
+    const lines = [];
+    let line = '';
+    for (let i = 0; i < words.length; i++){
+      const w = words[i];
+      const test = line ? line + ' ' + w : w;
+      if (ctx.measureText(test).width > maxMsgTextW && line){
+        lines.push(line);
+        line = w;
+      } else {
+        line = test;
+      }
+    }
+    if (line) lines.push(line);
+    return lines;
+  };
+
+  ctx.textAlign = 'left';
+  ctx.font = msgFont;
+  // Показываем свежие уведомления последовательно сверху вниз в своей зоне
+  const recentMsgs = G.msgs.slice(-4);
+  for (let i = 0; i < recentMsgs.length; i++){
+    const m = recentMsgs[i];
+    const lines = wrapMsg(m.txt);
+    const boxH = lines.length * msgLineH + 10;
+    if (msgY + boxH > maxMsgBottom) break;
+    const maxLineW = Math.max(...lines.map(l => ctx.measureText(l).width), 40);
+    const boxW = Math.min(maxMsgBoxW, maxLineW + 20);
+    const a = clamp(Math.min(1, (m.ttl - (now - m.t)) / 0.8), 0, 1);
+    ctx.globalAlpha = a;
+    ctx.fillStyle = 'rgba(8,10,14,.78)';
+    ctx.fillRect(12, msgY, boxW, boxH);
+    ctx.fillStyle = m.col;
+    ctx.fillRect(12, msgY, 3, boxH);
+    lines.forEach((ln, li) => {
+      ctx.fillText(ln, 21, msgY + 15 + li * msgLineH, maxMsgTextW);
+    });
+    msgY += boxH + 5;
+  }
+  ctx.globalAlpha = 1; ctx.textAlign = 'left';
+
+  /* прогресс пульта Альфа / лифта эвакуации */
+  if (P.alphaT > 0){
+    ctx.fillStyle = 'rgba(8,10,14,.8)'; ctx.fillRect(cssW / 2 - 90, cssH / 2 + 60, 180, 16);
+    ctx.fillStyle = '#ff7a3a'; ctx.fillRect(cssW / 2 - 88, cssH / 2 + 62, 176 * P.alphaT / CFG.ALPHA_HOLD, 12);
+  } else if (dist(P.x, P.y, ALPHA_PAD.x, ALPHA_PAD.y) < ALPHA_PAD.r + 30){
+    ctx.textAlign = 'center'; ctx.fillStyle = '#ffd9a0'; ctx.fillText(G.deadHand && G.deadHand.active ? 'МЁРТВАЯ РУКА: отмена невозможна!' : G.alphaDefused ? 'Боеголовка «Альфа» обезврежена' : G.alphaActive ? 'Удерживайте ДЕЙСТВИЕ: терминал «Альфа»' : 'Удерживайте ДЕЙСТВИЕ: открыть терминал «Альфа»', cssW / 2, cssH / 2 + 74); ctx.textAlign = 'left';
+  } else if (evacActive){
+    const ep = clamp(G.evac.elapsed / G.evac.duration, 0, 1);
+    ctx.fillStyle = 'rgba(8,10,14,.85)'; ctx.fillRect(cssW / 2 - 100, cssH / 2 + 60, 200, 18);
+    ctx.fillStyle = '#4de088'; ctx.fillRect(cssW / 2 - 98, cssH / 2 + 62, 196 * ep, 14);
+    ctx.textAlign = 'center'; ctx.fillStyle = '#dfffe9'; ctx.font = '700 11px system-ui, sans-serif';
+    ctx.fillText('Лифт ' + G.evac.gateName + ': ' + Math.max(0, G.evac.duration - G.evac.elapsed).toFixed(1) + ' с', cssW / 2, cssH / 2 + 54);
+    ctx.textAlign = 'left';
+  }
+
+  /* кнопки */
+  const drawBtn = (b, label, on) => {
+    ctx.beginPath(); ctx.arc(b.x, b.y, b.r, 0, TAU);
+    ctx.fillStyle = on ? 'rgba(255,180,80,.5)' : 'rgba(20,26,36,.7)'; ctx.fill();
+    ctx.strokeStyle = 'rgba(255,255,255,.35)'; ctx.lineWidth = 2; ctx.stroke();
+    ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.font = '700 11px system-ui, sans-serif';
+    ctx.fillText(label, b.x, b.y + 4); ctx.textAlign = 'left';
+  };
+  drawBtn(B.pause, G.paused ? '▶' : '⏸', G.paused);
+  drawBtn(B.history, '📁', G.historyOpen);
+  drawBtn(B.fire, 'ОГОНЬ', inp.fire); drawBtn(B.reload, 'ПЕРЕЗАР.', P.reload > 0); drawBtn(B.use, 'ДЕЙСТВИЕ', inp.use);
+
+  // Независимые таймеры аварийных процедур в правом верхнем углу (не перекрывают друг друга)
+  let widgetY = 60;
+  const drawRightTimer = (title, tSec, borderCol, titleCol, urgent, statusText) => {
+    const bw2 = 136, bh2 = 40, bx2 = cssW - bw2 - 10;
+    const blink = urgent && Math.floor(performance.now() / 250) % 2 === 0;
+    ctx.fillStyle = blink ? 'rgba(90,10,10,.92)' : 'rgba(16,12,14,.88)';
+    ctx.fillRect(bx2, widgetY, bw2, bh2);
+    ctx.strokeStyle = borderCol;
+    ctx.lineWidth = 2;
+    ctx.strokeRect(bx2, widgetY, bw2, bh2);
+    ctx.textAlign = 'center';
+    ctx.fillStyle = titleCol;
+    ctx.font = '700 9px system-ui, sans-serif';
+    ctx.fillText(title, bx2 + bw2 / 2, widgetY + 13);
+    ctx.fillStyle = urgent ? '#ff4a4a' : '#ffd24d';
+    ctx.font = '900 16px "Courier New", monospace';
+    if (statusText){
+      ctx.fillText(statusText, bx2 + bw2 / 2, widgetY + 32);
+    } else {
+      const mm = String(Math.floor(tSec / 60)).padStart(2, '0');
+      const ss = String(Math.floor(tSec % 60)).padStart(2, '0');
+      const cs = String(Math.floor((tSec % 1) * 100)).padStart(2, '0');
+      ctx.fillText(mm + ':' + ss + ':' + cs, bx2 + bw2 / 2, widgetY + 32);
+    }
+    ctx.textAlign = 'left';
+    widgetY += bh2 + 5;
+  };
+  if (G.deadHand && G.deadHand.active){
+    const dhSec = Math.max(0, G.deadHand.timeLeft);
+    drawRightTimer('МЁРТВАЯ РУКА', dhSec, '#ff3a3a', '#ff9a8a', dhSec <= 30, null);
+  }
+  if (G.alphaActive && !G.alphaDefused && !alphaTerminalActive){
+    const aSec = Math.max(0, getAlphaTimeLeft() || 0);
+    drawRightTimer('БОЕГОЛОВКА «АЛЬФА»', aSec, aSec <= 30 ? '#ff3a3a' : '#ff8a3a', '#ffb89a', aSec <= 30, null);
+  }
+  if (G.steril){
+    if (G.steril.gasOn){
+      drawRightTimer('СТЕРИЛИЗАЦИЯ ЗЛС', 0, '#4de06a', '#a8ffaa', LCZ_ROOMS.has(G.p.room), 'ГАЗ 25%/с');
+    } else if (G.steril.timeLeft <= 60){
+      const sSec = Math.max(0, G.steril.timeLeft);
+      drawRightTimer('СТЕРИЛИЗАЦИЯ ЗЛС', sSec, sSec <= 20 ? '#ff6a3a' : '#c8b84a', '#e8e2a0', sSec <= 20, null);
+    }
+  }
+
+  // Оверлей ручной паузы (только если нет системного #pauseScreen Deadeye)
+  const sysPauseOpen = !!(typeof document !== 'undefined' && document.getElementById('pauseScreen') && !document.getElementById('pauseScreen').classList.contains('hidden'));
+  if (G.paused && !G.historyOpen && !G.end && !sysPauseOpen){
+    ctx.fillStyle = 'rgba(0,0,0,.55)';
+    ctx.fillRect(0, 0, cssW, cssH);
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#e7edf5';
+    ctx.font = '900 28px system-ui, sans-serif';
+    ctx.fillText('ПАУЗА', cssW / 2, cssH / 2 - 8);
+    ctx.font = '600 13px system-ui, sans-serif';
+    ctx.fillStyle = '#9aa6b6';
+    ctx.fillText('Нажмите ▶ чтобы продолжить', cssW / 2, cssH / 2 + 18);
+    ctx.textAlign = 'left';
+  }
+
+  /* стики */
+  [[inp.mv, 'rgba(120,200,255,.45)'], [inp.aim, 'rgba(255,170,90,.45)']].forEach(([s, col]) => {
+    if (s.id === null) return;
+    const dx = s.x - s.ox, dy = s.y - s.oy, m = Math.hypot(dx, dy), k = m > CFG.STICK_R ? CFG.STICK_R / m : 1;
+    ctx.strokeStyle = col; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(s.ox, s.oy, CFG.STICK_R, 0, TAU); ctx.stroke();
+    ctx.fillStyle = col; ctx.beginPath(); ctx.arc(s.ox + dx * k, s.oy + dy * k, 22, 0, TAU); ctx.fill();
+  });
+
+  /* Архив найденных документов/предметов */
+  if(G.historyOpen){ const hy=120, hh=cssH-190, maxY=hy+hh-16; ctx.fillStyle='rgba(0,0,0,.86)';ctx.fillRect(12,hy,cssW-24,hh);ctx.strokeStyle='#7e9aaf';ctx.strokeRect(12,hy,cssW-24,hh);ctx.fillStyle='#e7edf5';ctx.textAlign='left';ctx.font='bold 16px system-ui';ctx.fillText('ПАУЗА · ИНВЕНТАРЬ И ЗАПИСИ',24,145,cssW-48);ctx.font='11px system-ui';ctx.fillStyle='#bfeaff';const invW=P.weapons.map(w=>w==='mp5'?'MP-5':'ПМ').join(', ');const invA=P.armor>0?Math.round(P.armor)+'/'+CFG.ARMOR_MAX:'нет';const invC=heldCardLevel(P)?'Level '+heldCardLevel(P):'нет';ctx.fillText('Оружие: '+invW+' | Броня: '+invA+' | Карта: '+invC,24,164,cssW-48);ctx.font='12px system-ui';let yy=186; if(!G.history.length){ctx.fillStyle='#b9c3cf';ctx.fillText('Пока ничего не найдено. Обыскивайте шкафы, столы и ящики.',24,yy,cssW-48);} const hist=G.history.slice(-12).reverse(); for(let hi=0;hi<hist.length;hi++){ const h=hist[hi]; if(yy>maxY-14) break; ctx.fillStyle='#9fd8ff';ctx.fillText('▸ '+h.title,24,yy,cssW-48);yy+=17;ctx.fillStyle='#d5dbe3';const words=h.text.split(' ');let line='';for(let wi=0;wi<words.length;wi++){const w=words[wi];if(ctx.measureText(line+' '+w).width>cssW-60){if(yy>maxY) break; ctx.fillText(line,24,yy);yy+=14;line=w;}else line+=(line?' ':'')+w;}if(line&&yy<=maxY){ctx.fillText(line,24,yy);yy+=22;}} ctx.textAlign='left';}
+  /* конец: подробная статистика и найденные записи выводятся HTML-оверлеем showEndReport() */
+  if (G.end){
+    ctx.fillStyle = 'rgba(0,0,0,.55)'; ctx.fillRect(0, 0, cssW, cssH);
+  }
+}
+
+/* ─────────────────────────────────────────────────────────────
+   ВВОД
+   ───────────────────────────────────────────────────────────── */
+function inCirc(b, x, y){ return Math.hypot(x - b.x, y - b.y) <= b.r + 8; }
+function localXY(e){ const r = cv.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; }
+
+function onDown(e){
+  e.preventDefault();
+  try { cv.setPointerCapture(e.pointerId); } catch(_){}
+  const [x, y] = localXY(e), B = btnPos();
+  if (inCirc(B.pause, x, y)){ if(G && !G.end) toggleAz5Pause(); return; }
+  if (inCirc(B.history, x, y)){ if(G) G.historyOpen=!G.historyOpen; return; }
+  if (G && (G.paused || G.historyOpen)){ return; }
+  if (G.end){ return; }
+  // HUD controls are checked before the mouse/touch routing.
+  if (inCirc(B.fire, x, y)){ inp.fire = true; inp.fireId = e.pointerId; return; }
+  if (G && G.p && G.p.weapons && G.p.weapons.length > 1){
+    const bw = Math.min(180, cssW * 0.45);
+    const wbX = 12 + bw + 18, wbY = cssH - 42, wbW = 62, wbH = 30;
+    if (x >= wbX - 6 && x <= wbX + wbW + 6 && y >= wbY - 6 && y <= wbY + wbH + 6){ switchWeapon(); return; }
+  }
+  if (G && G.p && !G.p.dead){
+    const ib = getItemBtns();
+    if (x >= ib.med.x - 4 && x <= ib.med.x + ib.med.w + 4 && y >= ib.med.y - 4 && y <= ib.med.y + ib.med.h + 4){ useMedkit(); return; }
+    if (((G.p.adrenaline || 0) > 0 || G.p.adrUseT > 0) && x >= ib.adr.x - 4 && x <= ib.adr.x + ib.adr.w + 4 && y >= ib.adr.y - 4 && y <= ib.adr.y + ib.adr.h + 4){ useAdrenaline(); return; }
+  }
+  if (inCirc(B.reload, x, y)){ startReload(); return; }
+  if (inCirc(B.use, x, y)){ inp.use = true; inp.useId = e.pointerId; return; }
+  if (e.pointerType === 'mouse'){ inp.mouse.down = true; inp.mouse.x = x; inp.mouse.y = y; inp.mouse.has = true; return; }
+  if (x < cssW / 2){ if (inp.mv.id === null) inp.mv = { id: e.pointerId, ox: x, oy: y, x, y }; }
+  else if (inp.aim.id === null) inp.aim = { id: e.pointerId, ox: x, oy: y, x, y };
+}
+function onMove(e){
+  const [x, y] = localXY(e);
+  if (e.pointerType === 'mouse'){ inp.mouse.x = x; inp.mouse.y = y; inp.mouse.has = true; return; }
+  if (inp.mv.id === e.pointerId){ inp.mv.x = x; inp.mv.y = y; }
+  if (inp.aim.id === e.pointerId){ inp.aim.x = x; inp.aim.y = y; }
+}
+function onUp(e){
+  if (inp.mv.id === e.pointerId) inp.mv = { id: null, ox: 0, oy: 0, x: 0, y: 0 };
+  if (inp.aim.id === e.pointerId) inp.aim = { id: null, ox: 0, oy: 0, x: 0, y: 0 };
+  if (inp.useId === e.pointerId){ inp.use = false; inp.useId = null; }
+  if (inp.fireId === e.pointerId){ inp.fire = false; inp.fireId = null; }
+  if (e.pointerType === 'mouse') inp.mouse.down = false;
+}
+function onKeyDown(e){
+  if (e.code === 'Escape'){ e.preventDefault(); finish(); return; }
+  if (e.code === 'KeyQ'){
+    e.preventDefault();
+    if (!e.repeat) switchWeapon();
+    return;
+  }
+  if (e.code === 'KeyR'){
+    e.preventDefault();
+    if (!e.repeat) startReload();
+    return;
+  }
+  if (e.code === 'KeyH' || e.code === 'Digit1'){
+    e.preventDefault();
+    if (!e.repeat) useMedkit();
+    return;
+  }
+  if (e.code === 'KeyG' || e.code === 'Digit2'){
+    e.preventDefault();
+    if (!e.repeat) useAdrenaline();
+    return;
+  }
+  if (e.code === 'KeyE') e.preventDefault();
+  inp.keys[e.code] = true;
+  if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].indexOf(e.code) !== -1) e.preventDefault();
+}
+function onKeyUp(e){ inp.keys[e.code] = false; }
+function onCtx(e){ e.preventDefault(); }
+
+function on(t, ev, fn, opt){ t.addEventListener(ev, fn, opt); bound.push([t, ev, fn, opt]); }
+function bindAll(){
+  on(cv, 'pointerdown', onDown, { passive: false });
+  on(cv, 'pointermove', onMove, { passive: true });
+  on(cv, 'pointerup', onUp); on(cv, 'pointercancel', onUp);
+  on(cv, 'contextmenu', onCtx);
+  on(window, 'keydown', onKeyDown); on(window, 'keyup', onKeyUp);
+  on(window, 'resize', resize);
+}
+function unbindAll(){ bound.forEach(b => b[0].removeEventListener(b[1], b[2], b[3])); bound.length = 0; }
+
+/* ─────────────────────────────────────────────────────────────
+   ЦИКЛ И ЖИЗНЕННЫЙ ЦИКЛ
+   ───────────────────────────────────────────────────────────── */
+function resize(){
+  if (!cv || !host) return;
+  dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+  cssW = host.clientWidth || window.innerWidth; cssH = host.clientHeight || window.innerHeight;
+  cv.width = Math.round(cssW * dpr); cv.height = Math.round(cssH * dpr);
+  cv.style.width = cssW + 'px'; cv.style.height = cssH + 'px';
+  S = clamp(Math.min(cssW, cssH) / 360, 0.85, 1.7);
+}
+
+function loop(t){
+  if (!running) return;
+  const dt = Math.min(0.05, (t - lastT) / 1000); lastT = t;
+  update(dt);
+  render();
+  raf = requestAnimationFrame(loop);
+}
+
+let endReportEl = null;
+function escHtml(s){ return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+function calcRunScore(){
+  if (!G) return { score: 0, coins: 0, base: 0, mult: 1, mults: [], evacPts: 0, killPts: 0, lootPts: 0, ammo: 0, meds: 0, adr: 0 };
+  const st = G.stats || { ammoCollected: 0, medsCollected: 0, adrCollected: 0, killsByKind: {} };
+  const kb = st.killsByKind || {};
+  const guards = kb.guard || 0;
+  const eps = kb.eps || 0;
+  const scientists = kb.scientist || 0;
+  const engineers = kb.engineer || 0;
+  const totalKills = (G.kills != null) ? G.kills : (guards + eps + scientists + engineers);
+
+  let evacPts = 0;
+  if (G.end === 'win'){
+    evacPts = 32000;
+  } else if (G.end === 'escape'){
+    evacPts = (G.alphaActive || G.alphaDefused) ? 32000 : 15000;
+  }
+
+  // За каждое убийство: 250 базовых + бонус роли (учёный/инженер +250 = 500, охрана +1000 = 1250, Epsilon-11 +2500 = 2750)
+  const killPts = totalKills * 250 + (scientists + engineers) * 250 + guards * 1000 + eps * 2500;
+  const ammo = st.ammoCollected || 0;
+  const meds = st.medsCollected || 0;
+  const adr = st.adrCollected || 0;
+  const notes = (G.history && G.history.length) || 0;
+  const lootPts = (ammo + meds + adr) * 25;
+  const notesPts = notes * 125;
+  const base = evacPts + killPts + lootPts + notesPts;
+
+  let mult = 1;
+  const mults = [];
+  const escaped = G.end === 'win' || G.end === 'escape';
+  if (escaped && G.deadHand && G.deadHand.active){
+    mult *= 1.25;
+    mults.push('Мёртвая Рука ×1,25');
+  }
+  if (escaped && totalKills === 0){
+    mult *= 1.55;
+    mults.push('Пацифист ×1,55');
+  }
+  const score = Math.round(base * mult);
+  const coins = Math.floor(score / 250);
+  return { score, coins, base, mult, mults, evacPts, killPts, lootPts, notesPts, ammo, meds, adr, notes };
+}
+function showEndReport(){
+  if (!host || !G || !G.end || endReportEl) return;
+  const st = G.stats || { shotsFired: 0, ammoCollected: 0, hpLost: 0, killsByKind: { guard: 0, eps: 0, scientist: 0, engineer: 0 } };
+  const kb = st.killsByKind || {};
+  const isGood = G.end === 'win' || G.end === 'escape';
+  const sc = calcRunScore();
+  if (!G.coinsAwarded){
+    G.coinsAwarded = true;
+    const dur = Math.max(1, Math.round(((G.endedAt || Date.now()) - (G.startedAt || Date.now())) / 1000));
+    const runPayload = {
+      score: Math.floor(sc.score),
+      duration: dur,
+      shots: (G.stats && G.stats.shotsFired) || 0,
+      ults: 0,
+      maxCombo: G.kills || 0,
+      isWin: isGood,
+      mode: 'normal',
+      laser: 0,
+      realism: 0
+    };
+    try {
+      const tgReady = !!(window.API && typeof API.isTelegramReady === 'function' && API.isTelegramReady());
+      if (tgReady && window.Sync && typeof Sync.submitRun === 'function'){
+        Sync.submitRun(runPayload).catch(() => {});
+      } else if (tgReady && window.API && typeof API.submitRun === 'function'){
+        API.submitRun({
+          score: runPayload.score,
+          duration: runPayload.duration,
+          shots: runPayload.shots,
+          ults: 0,
+          max_combo: Number(runPayload.maxCombo),
+          is_win: !!runPayload.isWin,
+          mode: runPayload.mode,
+          laser: 0,
+          realism: 0
+        }).then(data => {
+          if (data && data.ok && typeof data.total_coins === 'number' && window.Storage && typeof Storage.setCoins === 'function'){
+            Storage.setCoins(data.total_coins);
+          }
+        }).catch(() => {});
+      } else if (sc.coins > 0 && window.Storage && typeof Storage.getCoins === 'function' && typeof Storage.setCoins === 'function'){
+        // Локальный фолбэк вне Telegram WebApp
+        Storage.setCoins(Storage.getCoins() + sc.coins);
+      }
+    } catch(e){}
+  }
+  const title = G.end === 'win' ? 'БОЕГОЛОВКА ОБЕЗВРЕЖЕНА' : G.end === 'escape' ? 'ЭВАКУАЦИЯ УСПЕШНА' : G.end === 'boom' ? 'КОМПЛЕКС ВЗОРВАН' : 'ВЫ ПОГИБЛИ';
+  const subtitle = G.end === 'escape'
+    ? 'Вы эвакуировались на поверхность' + (G.escapeGate ? ' через лифт ' + escHtml(G.escapeGate) : '') + '.'
+    : G.end === 'win'
+      ? 'Терминал «Альфа» успешно деактивирован.'
+      : G.end === 'boom'
+        ? (G.deadHand && G.deadHand.active ? 'Протокол «Мёртвая Рука» сработал — подземный комплекс уничтожен.' : 'Вы не успели обезвредить боеголовку или покинуть комплекс.')
+        : 'Вы не выбрались из комплекса.';
+  const fmtClock = (ms) => { const d = new Date(ms); return String(d.getHours()).padStart(2,'0') + ':' + String(d.getMinutes()).padStart(2,'0') + ':' + String(d.getSeconds()).padStart(2,'0'); };
+  const sAt = G.startedAt || Date.now();
+  const eAt = G.endedAt || Date.now();
+  const totalSec = Math.max(0, Math.round((eAt - sAt) / 1000));
+  const durStr = Math.floor(totalSec / 60) + ' мин ' + String(totalSec % 60).padStart(2, '0') + ' с';
+  const notesHtml = (G.history && G.history.length)
+    ? G.history.map(h =>
+        '<div style="padding:9px 10px;border:1px solid rgba(126,154,175,.3);border-radius:6px;background:rgba(18,24,32,.9);margin-bottom:8px;">' +
+        '<div style="color:#9fd8ff;font-weight:700;font-size:13px;margin-bottom:4px;">▸ ' + escHtml(h.title) + '</div>' +
+        '<div style="color:#d5dbe3;font-size:12px;line-height:1.42;">' + escHtml(h.text) + '</div>' +
+        '</div>'
+      ).join('')
+    : '<div style="color:#9aa6b6;font-size:12px;">Записи и документы во время забега не найдены.</div>';
+
+  const wrap = document.createElement('div');
+  wrap.style.cssText = 'position:absolute;inset:0;z-index:20;background:rgba(6,8,12,.92);display:flex;align-items:center;justify-content:center;padding:12px;box-sizing:border-box;font-family:system-ui,-apple-system,sans-serif;color:#e7edf5;';
+  wrap.innerHTML =
+    '<div style="width:100%;max-width:520px;max-height:100%;display:flex;flex-direction:column;background:#0f141c;border:1px solid #3c4d60;border-radius:10px;overflow:hidden;box-shadow:0 12px 40px rgba(0,0,0,.6);">' +
+      '<div style="padding:14px 16px;border-bottom:1px solid #263240;text-align:center;">' +
+        '<div style="font-size:20px;font-weight:900;color:' + (isGood ? '#7dffa0' : '#ff6a6a') + ';">' + title + '</div>' +
+        '<div style="font-size:12px;color:#b8c4d4;margin-top:4px;">' + subtitle + '</div>' +
+        '<div style="font-size:11px;color:#93a4b8;margin-top:4px;">Забег: ' + fmtClock(sAt) + ' — ' + fmtClock(eAt) + ' · Длительность: ' + durStr + '</div>' +
+      '</div>' +
+      '<div style="padding:12px 16px;overflow-y:auto;flex:1 1 auto;-webkit-overflow-scrolling:touch;">' +
+        '<div style="padding:10px 12px;background:linear-gradient(135deg,#182332,#121a24);border:1px solid #3c546e;border-radius:8px;margin-bottom:12px;display:flex;align-items:center;justify-content:space-between;gap:10px;">' +
+          '<div>' +
+            '<div style="font-size:10px;font-weight:700;color:#8ea6bf;text-transform:uppercase;letter-spacing:.06em;">Итоговый счёт</div>' +
+            '<div style="font-size:22px;font-weight:900;color:#ffe08a;">' + sc.score.toLocaleString('ru-RU') + '</div>' +
+            (sc.mults.length ? '<div style="font-size:10px;color:#7dffa0;margin-top:2px;">' + escHtml(sc.mults.join(' · ')) + '</div>' : '') +
+          '</div>' +
+          '<div style="text-align:right;">' +
+            '<div style="font-size:10px;font-weight:700;color:#8ea6bf;text-transform:uppercase;letter-spacing:.06em;">Награда</div>' +
+            '<div style="font-size:20px;font-weight:900;color:#ffd24d;">+' + sc.coins + ' 🪙</div>' +
+            '<div style="font-size:10px;color:#93a4b8;">250 очк. = 1 монета</div>' +
+          '</div>' +
+        '</div>' +
+        '<div style="font-size:12px;font-weight:700;color:#8ea6bf;text-transform:uppercase;letter-spacing:.05em;margin-bottom:8px;">Статистика забега</div>' +
+        '<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:12px;font-size:13px;">' +
+          '<div style="padding:8px 10px;background:#161e29;border-radius:6px;">Выстрелов: <b style="color:#ffe08a;">' + st.shotsFired + '</b></div>' +
+          '<div style="padding:8px 10px;background:#161e29;border-radius:6px;">Патронов собрано: <b style="color:#ffe08a;">' + st.ammoCollected + '</b></div>' +
+          '<div style="padding:8px 10px;background:#161e29;border-radius:6px;">Потеряно HP: <b style="color:#ff8a7a;">' + Math.round(st.hpLost) + '</b></div>' +
+          '<div style="padding:8px 10px;background:#161e29;border-radius:6px;">Всего убито: <b style="color:#fff;">' + G.kills + '</b></div>' +
+        '</div>' +
+        '<div style="padding:8px 10px;background:#161e29;border-radius:6px;margin-bottom:14px;font-size:12px;line-height:1.5;color:#cbd5e1;">' +
+          'Охрана: <b>' + (kb.guard || 0) + '</b> · Epsilon-11: <b>' + (kb.eps || 0) + '</b> · Учёные: <b>' + (kb.scientist || 0) + '</b> · Инженеры: <b>' + (kb.engineer || 0) + '</b>' +
+        '</div>' +
+        '<div style="font-size:12px;font-weight:700;color:#8ea6bf;text-transform:uppercase;letter-spacing:.05em;margin-bottom:8px;">Найденные записи (' + ((G.history && G.history.length) || 0) + ')</div>' +
+        notesHtml +
+      '</div>' +
+      '<div style="padding:12px 16px;border-top:1px solid #263240;display:flex;justify-content:center;">' +
+        '<button type="button" id="az5-report-close" style="padding:10px 26px;font-size:14px;font-weight:700;color:#e7edf5;background:#243447;border:1px solid #4c647d;border-radius:6px;cursor:pointer;">Закрыть</button>' +
+      '</div>' +
+    '</div>';
+  host.appendChild(wrap);
+  endReportEl = wrap;
+  const btn = wrap.querySelector('#az5-report-close');
+  if (btn) btn.addEventListener('click', () => finish());
+}
+
+function finish(){
+  if (!running && !resolveFn) return;
+  if (az5UsingSysPause) closeAz5SysPause();
+  const res = G ? { win: G.end === 'win', escaped: G.end === 'escape', end: G.end, gate: G.escapeGate || null, time: Math.round(now), kills: G.kills, stats: G.stats || null, notesCount: (G.history && G.history.length) || 0, score: calcRunScore().score, coins: calcRunScore().coins } : { win: false, escaped: false, end: null, gate: null, time: 0, kills: 0, stats: null, notesCount: 0, score: 0, coins: 0 };
+  running = false;
+  cancelAnimationFrame(raf);
+  unbindAll();
+  try {
+    if (res.win && typeof Storage !== 'undefined' && Storage.get){
+      const best = parseInt(Storage.get('az5_best', '0'), 10);
+      if (!best || res.time < best) Storage.set('az5_best', String(res.time));
+      Storage.set('az5_wins', String((parseInt(Storage.get('az5_wins', '0'), 10) || 0) + 1));
+    }
+  } catch(e){}
+  stopAlphaAudio();
+  alphaTerminalActive = false;
+  alphaTerminalInst = null;
+  endReportEl = null;
+  if (host){ host.classList.add('hidden'); host.innerHTML = ''; }
+  host = cv = ctx = null;
+  inp.mv = { id: null, ox: 0, oy: 0, x: 0, y: 0 }; inp.aim = { id: null, ox: 0, oy: 0, x: 0, y: 0 };
+  inp.use = false; inp.useId = null; inp.fire = false; inp.fireId = null; inp.keys = {}; inp.mouse = { x: 0, y: 0, has: false, down: false };
+  const r = resolveFn; resolveFn = null;
+  if (r) r(res);
+}
+
+function play(overlay){
+  if (running) finish();
+  return new Promise(resolve => {
+    resolveFn = resolve;
+    host = overlay;
+    host.classList.remove('hidden'); host.innerHTML = '';
+    cv = document.createElement('canvas');
+    cv.style.cssText = 'position:absolute;inset:0;display:block;background:#06080c;touch-action:none;user-select:none;-webkit-user-select:none';
+    host.appendChild(cv);
+    ctx = cv.getContext('2d');
+    resize();
+    newGame();
+    G.cam = { x: G.p.x, y: G.p.y };
+    bindAll();
+    running = true; lastT = performance.now();
+    raf = requestAnimationFrame(loop);
+  });
+}
+
+function setAlphaTerminalActive(active){ alphaTerminalActive = !!active; }
+function setAlphaTerminalInstance(inst){ alphaTerminalInst = inst || null; }
+function alphaResult(win){
+  if (!G || G.end) return;
+  alphaTerminalActive = false;
+  if (G.deadHand && G.deadHand.active) return;
+  if (win){
+    G.alphaDefused = true;
+    G.alphaActive = false;
+    stopAlphaAudio();
+    G.end = 'win';
+    G.endT = now;
+    G.endedAt = Date.now();
+    sfx.win();
+  } else {
+    G.end = 'boom';
+    G.endT = now;
+    G.endedAt = Date.now();
+    stopAlphaAudio();
+  }
+  showEndReport();
+}
+
+window.AZ5 = {
+  play, stop: finish,
+  setAlphaTerminalActive, setAlphaTerminalInstance, alphaResult,
+  /* для отладки и тестов */
+  debug: { world: () => G, step: dt => { if (!G.cam) G.cam = { x: G.p.x, y: G.p.y }; update(dt); }, newGame, CFG, ROOMS, LCZ_ROOMS, START_SCENARIOS, checkDeadHandActivation, useMedkit, useAdrenaline, getItemBtns, calcRunScore, hops: () => hopsM, doors: () => doors, gates: () => gates, reach: reachableRooms, map: () => ({grid,roomAt,doorMap,gateMap}) }
+};
+
+console.log('[az5] loaded');
+
+})();

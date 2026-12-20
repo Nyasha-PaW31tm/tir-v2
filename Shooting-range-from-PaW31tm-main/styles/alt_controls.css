@@ -1,0 +1,118 @@
+/* ═══════════════════════════════════════════════════════════════
+   ALT CONTROLS — адаптивная раскладка (вертикаль / горизонталь)
+   и масштаб кнопок через --ctrl-scale
+   ═══════════════════════════════════════════════════════════════ */
+:root { --ctrl-scale: 1; }
+
+.ac-opts { margin-top: 8px; }
+.ac-opts.ac-dim { opacity: 0.45; }
+.ac-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 8px;
+  font-size: 13px;
+}
+.ac-seg { display: inline-flex; gap: 4px; }
+.ac-seg button {
+  padding: 5px 10px;
+  border: 1px solid rgba(255,255,255,.18);
+  border-radius: 7px;
+  background: rgba(255,255,255,.06);
+  color: #cbd5e1;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.ac-seg button.active {
+  background: #2f6c9a;
+  border-color: #7cc4ff;
+  color: #fff;
+}
+.ac-seg button:disabled { cursor: default; }
+
+/* Безопасные зоны и масштаб кнопок при включённом альтер-управлении */
+body.alt-controls #app,
+body.alt-controls #range {
+  padding-left: env(safe-area-inset-left);
+  padding-right: env(safe-area-inset-right);
+}
+body.alt-controls .controls {
+  padding-bottom: max(8px, env(safe-area-inset-bottom));
+  padding-left: max(10px, env(safe-area-inset-left));
+  padding-right: max(10px, env(safe-area-inset-right));
+}
+body.alt-controls .controls button {
+  transform: scale(var(--ctrl-scale));
+  transform-origin: center bottom;
+}
+body.alt-controls.ctrl-mirror .controls {
+  flex-direction: row-reverse;
+}
+
+/* Компактная горизонтальная раскладка (тир + Ночная смена) */
+body.alt-controls.ctrl-landscape header,
+body.alt-controls.ctrl-landscape .topbar {
+  padding: 3px max(12px, env(safe-area-inset-right)) 3px max(12px, env(safe-area-inset-left)) !important;
+  min-height: 0 !important;
+  font-size: 12px !important;
+}
+body.alt-controls.ctrl-landscape .controls {
+  height: 48px !important;
+  padding: 5px max(14px, env(safe-area-inset-right)) max(5px, env(safe-area-inset-bottom)) max(14px, env(safe-area-inset-left)) !important;
+  gap: 10px !important;
+  justify-content: space-between;
+}
+body.alt-controls.ctrl-landscape .controls button {
+  font-size: 13px !important;
+  border-radius: 10px !important;
+  padding: 0 10px !important;
+  max-width: 210px;
+}
+body.alt-controls.ctrl-landscape #rifleWrap {
+  scale: 0.58;
+  transform-origin: center bottom;
+}
+body.alt-controls.ctrl-landscape #nightHud {
+  padding: 4px max(10px, env(safe-area-inset-right)) 0 max(10px, env(safe-area-inset-left)) !important;
+}
+body.alt-controls.ctrl-landscape .overlay .menu-card {
+  max-height: 92dvh;
+  overflow-y: auto;
+}
+
+@media (orientation: landscape) {
+  body.alt-controls:not(.ctrl-portrait) header,
+  body.alt-controls:not(.ctrl-portrait) .topbar {
+    padding: 3px max(12px, env(safe-area-inset-right)) 3px max(12px, env(safe-area-inset-left)) !important;
+    min-height: 0 !important;
+    font-size: 12px !important;
+  }
+  body.alt-controls:not(.ctrl-portrait) .controls {
+    height: 48px !important;
+    padding: 5px max(14px, env(safe-area-inset-right)) max(5px, env(safe-area-inset-bottom)) max(14px, env(safe-area-inset-left)) !important;
+    gap: 10px !important;
+    justify-content: space-between;
+  }
+  body.alt-controls:not(.ctrl-portrait) .controls button {
+    font-size: 13px !important;
+    border-radius: 10px !important;
+    padding: 0 10px !important;
+    max-width: 210px;
+  }
+  body.alt-controls:not(.ctrl-portrait) #rifleWrap {
+    scale: 0.58;
+    transform-origin: center bottom;
+  }
+  body.alt-controls:not(.ctrl-portrait) #nightHud {
+    padding: 4px max(10px, env(safe-area-inset-right)) 0 max(10px, env(safe-area-inset-left)) !important;
+  }
+  body.alt-controls:not(.ctrl-portrait) .overlay .menu-card {
+    max-height: 92dvh;
+    overflow-y: auto;
+  }
+}
+
+/* Всегда поднимаем меню паузы над AZ-5 */
+#pauseScreen { z-index: 9600 !important; }

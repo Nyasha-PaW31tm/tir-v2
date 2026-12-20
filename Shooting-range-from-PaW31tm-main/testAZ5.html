@@ -1,0 +1,478 @@
+<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Deadeye — тест AZ-5 + терминал Альфа</title><style>
+*{box-sizing:border-box}
+html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#080b10;color:#fff;font-family:Arial,sans-serif}
+#menu{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:16px;z-index:2}
+#menu button{padding:14px 28px;background:#293747;color:white;border:1px solid #71849b;border-radius:8px;font-size:17px}
+#az5-overlay{position:fixed;inset:0;width:100%;height:100%;overflow:hidden;background:#06080c}
+.hidden{display:none!important}
+#alpha-modal{position:fixed;inset:0;z-index:20;background:#000;display:none;overflow:hidden;flex-direction:column}
+#alpha-modal.active{display:flex}
+#az5-terminal-root{flex:1;min-height:0;height:calc(100dvh - 54px);width:100%;overflow:hidden;padding:5px!important;background:#050505}
+#az5-terminal-root #introScreen{display:none!important}
+#az5-terminal-root #gameScreen{display:flex!important;position:relative!important;height:100%!important;min-height:0!important;width:100%!important;max-width:450px!important;align-items:center;justify-content:center;margin:0 auto}
+#az5-terminal-root #terminalBody{width:100%!important;height:100%!important;max-height:100%!important;overflow:hidden!important;padding:8px!important}
+#az5-terminal-root #controlArea{min-height:0!important;flex:1 1 auto!important;overflow:hidden}
+#az5-terminal-root #mainKeys{display:grid!important;grid-template-columns:repeat(4,minmax(0,1fr))!important;grid-template-rows:repeat(3,minmax(0,1fr))!important;flex-wrap:initial!important;min-width:0!important;overflow:hidden}
+#az5-terminal-root .btn-key{padding:0!important;margin:0!important;width:100%!important;min-width:0!important;min-height:0!important;font-size:clamp(10px,3vw,14px)!important;border-radius:3px!important}
+#az5-terminal-root #rightPanel{flex:0 0 60px!important;width:60px!important}
+#alpha-close{position:relative;right:auto;bottom:auto;top:auto;z-index:30;background:#2d333b;padding:7px 10px;font-size:12px;opacity:.9;max-width:calc(100vw - 16px);min-height:44px;flex:0 0 48px;margin:3px 8px;align-self:center}
+@media(max-height:520px){#az5-terminal-root #relayTarget{font-size:10px;padding:2px}#az5-terminal-root #screenContainer{flex-basis:20%}#az5-terminal-root .switch{height:28px}#az5-terminal-root .switch::before{top:12px;height:12px}#az5-terminal-root .switch.on::before{top:2px}}
+</style><link rel="stylesheet" href="az5_alpha_terminal.css"></head><body>
+<div id="menu"><h2>DEADEYE — АЗ-5</h2><p>Демо игры с терминалом боеголовки «Альфа»</p><button onclick="startAZ5()">Начать игру</button></div><div id="az5-overlay" class="hidden"></div>
+<div id="alpha-modal"><button id="alpha-close" onclick="closeAlphaTerminal()">ВЕРНУТЬСЯ В КОМПЛЕКС</button><div id="az5-terminal-root">
+
+<!-- ═══════════════ ЗВУКИ ═══════════════ -->
+<audio id="sndBackground" src="sounds/siren.mp3" loop preload="auto"></audio>
+<audio id="snd120" src="sounds/120secSiren.mp3" preload="auto"></audio>
+<audio id="snd30" src="sounds/Detonation30sec.mp3" preload="auto"></audio>
+<audio id="sndRebootSys" src="sounds/ReloadSys.mp3" preload="auto"></audio>
+<audio id="sndReboot50" src="sounds/ReloadDetonation50sec.mp3" preload="auto"></audio>
+<audio id="sndBoom" src="sounds/boom.mp3" preload="auto"></audio>
+<audio id="sndKeycard" src="sounds/KeycardUse2.mp3" preload="auto"></audio>
+<audio id="sndDefused" src="sounds/ReloadSys.mp3" preload="auto"></audio>
+
+<!-- ═══════════════ ИНТЕРФЕЙС ═══════════════ -->
+<div id="introScreen">
+  <div class="intro-top">АЛЬФА БОЕГОЛОВКА</div>
+  <div class="intro-center">ГОТОВА</div>
+  <div class="intro-bottom">К АКТИВАЦИИ</div>
+  <button id="startBtn" onclick="startGame()">ВОЙТИ В ТЕРМИНАЛ</button>
+</div>
+
+<div id="gameScreen">
+  <div id="alarmLight"></div>
+  <div id="terminalBody">
+    
+    <div id="relayTarget">WAITING FOR INPUT...</div>
+
+    <div id="screenContainer">
+      <div id="screenTimer" class="orange">02:00:00</div>
+      <div id="screenMessage"></div>
+    </div>
+
+    <div id="switchesPanel">
+      <div class="switch-wrap" onclick="toggleSwitch(0)">
+        <div class="switch-label">A</div><div class="switch" id="sw0"></div><div class="switch-led"></div>
+      </div>
+      <div class="switch-wrap" onclick="toggleSwitch(1)">
+        <div class="switch-label">B</div><div class="switch" id="sw1"></div><div class="switch-led"></div>
+      </div>
+      <div class="switch-wrap" onclick="toggleSwitch(2)">
+        <div class="switch-label">C</div><div class="switch" id="sw2"></div><div class="switch-led"></div>
+      </div>
+      <div class="switch-wrap" onclick="toggleSwitch(3)">
+        <div class="switch-label">D</div><div class="switch" id="sw3"></div><div class="switch-led"></div>
+      </div>
+    </div>
+
+    <div id="controlArea">
+      <div id="mainKeys"></div>
+      <div id="rightPanel">
+        <div id="redBtn" onclick="onRedBtn()"></div>
+        <div id="cardSlot" onclick="onCardSlot()">
+          <div class="nfc-icon"></div>
+        </div>
+      </div>
+    </div>
+    
+    <div class="labels">
+      <span>outside doors</span>
+      <span style="color:#ff3a3a">detonation in progress</span>
+      <span>blast doors</span>
+    </div>
+
+  </div>
+</div>
+
+<script>
+  'use strict';
+  
+  // ═══════════════ КОНСТАНТЫ И ПЕРЕМЕННЫЕ ═══════════════
+  const START_TIME = 120.0;
+  const LOCK_TIME = 30.0;
+  const REBOOT_DURATION = 8000; 
+
+  let timeLeft = START_TIME;
+  let timerRunning = false;
+  let lastTimestamp = performance.now();
+  let rebootInProgress = false;
+  let isPanelLocked = false;
+  let isGameOver = false;
+  
+  let switchStates = [false, false, false, false];
+  let targetSwitches = []; 
+  
+  let secretCode = [];
+  let inputBuffer = [];
+  let isRebootingDone = false;
+  let isAbortUnlocked = false;
+  
+  let played50s = false;
+  let played30s = false;
+
+  // ЭЛЕМЕНТЫ УПРАВЛЕНИЯ И АУДИО
+  let screenTimer, screenMessage, mainKeys, relayTarget, terminalBody, alarmLight;
+  let audioBg, audio120, audio30, audioRebootSys, audioReboot50, audioBoom, audioKeycard, audioDefused;
+  let allAudio = [];
+  let buttons = [];
+
+  // ═══════════════ ВСПОМОГАТЕЛЬНЫЕ ФУНКЦИИ АУДИО ═══════════════
+  function playSound(audioEl, volume = 1.0) {
+  if (!audioEl) return;
+  try {
+    audioEl.pause();
+    audioEl.currentTime = 0;
+    audioEl.volume = volume;
+    let p = audioEl.play();
+    if (p !== undefined) {
+      p.catch(e => {
+        // Игнорируем AbortError, так как это штатное прерывание фокуса браузером
+        if (e.name !== 'AbortError') {
+          console.warn('Ошибка воспроизведения:', e);
+        }
+      });
+    }
+  } catch (e) {
+    // Подавляем системные ошибки рассинхронизации
+  }
+}
+
+  function pauseAllAudio() {
+    allAudio.forEach(a => { 
+      if (a) {
+        a.pause();
+        a.currentTime = 0;
+      }
+    });
+  }
+
+  // Разблокировка аудиотреков при первом же клике пользователя
+  function unlockAudioTracks() {
+    allAudio.forEach(a => {
+      if (a) {
+        a.currentTime = 0;
+        let p = a.play();
+        if (p !== undefined) {
+          p.then(() => {
+            a.pause();
+            a.currentTime = 0;
+          }).catch(e => {
+            // Тихо гасим AbortError при разблокировке
+          });
+        }
+      }
+    });
+  }
+
+  // ═══════════════ ИНИЦИАЛИЗАЦИЯ СТРАНИЦЫ ═══════════════
+  document.addEventListener('DOMContentLoaded', () => {
+    screenTimer = document.getElementById('screenTimer');
+    screenMessage = document.getElementById('screenMessage');
+    mainKeys = document.getElementById('mainKeys');
+    relayTarget = document.getElementById('relayTarget');
+    terminalBody = document.getElementById('terminalBody');
+    alarmLight = document.getElementById('alarmLight');
+    
+    audioBg = document.getElementById('sndBackground');
+    audio120 = document.getElementById('snd120');
+    audio30 = document.getElementById('snd30');
+    audioRebootSys = document.getElementById('sndRebootSys');
+    audioReboot50 = document.getElementById('sndReboot50');
+    audioBoom = document.getElementById('sndBoom');
+    audioKeycard = document.getElementById('sndKeycard');
+    audioDefused = document.getElementById('sndDefused');
+    
+    allAudio = [audioBg, audio120, audio30, audioRebootSys, audioReboot50, audioBoom, audioKeycard, audioDefused];
+
+    // Генерация клавиатуры
+    const keysData = ['PWR', 'N2', 'O2', 'SYS', 'CMD', 'RUN', 'HALT', 'FAN', 'GRD', 'AUX', 'RST', 'SEC'];
+    const shuffledKeys = [...keysData].sort(() => Math.random() - 0.5);
+
+    shuffledKeys.forEach(label => {
+      const btn = document.createElement('button');
+      btn.className = 'btn-key';
+      btn.textContent = label;
+      btn.addEventListener('pointerdown', (e) => onKeyPress(e, btn));
+      mainKeys.appendChild(btn);
+      buttons.push(btn);
+    });
+  });
+
+  // ═══════════════ СТАРТ ИГРЫ ═══════════════
+  window.startGame = function() {
+    unlockAudioTracks(); // Разблокируем все MP3 треки для браузера
+
+    document.getElementById('introScreen').classList.add('hidden');
+    document.getElementById('gameScreen').classList.add('active');
+    
+      // 👇 ГЛУШИМ ГЛОБАЛЬНУЮ МУЗЫКУ ПРИ СТАРТЕ
+    if (typeof MusicManager !== 'undefined') MusicManager.pause();
+    
+    targetSwitches = [Math.random() > 0.5, Math.random() > 0.5, Math.random() > 0.5, Math.random() > 0.5];
+    relayTarget.innerText = `REQUIRED: A:${targetSwitches[0]?'ON':'OFF'} B:${targetSwitches[1]?'ON':'OFF'} C:${targetSwitches[2]?'ON':'OFF'} D:${targetSwitches[3]?'ON':'OFF'}`;
+    
+    updateUI();
+    screenMessage.textContent = 'INITIATING DETONATION SEQUENCE...';
+    screenMessage.className = '';
+
+    // Воспроизводим заглавный звук 120secSiren.mp3
+    if (audio120) {
+      playSound(audio120, 0.8);
+      audio120.onended = () => startActualTimer();
+    } else {
+      startActualTimer();
+    }
+  };
+
+  function startActualTimer() {
+    if (timerRunning || isGameOver) return;
+    
+    screenMessage.textContent = '';
+    timerRunning = true;
+    lastTimestamp = performance.now();
+    
+    // Запускаем фоновую сирену (siren.mp3)
+    if (audioBg) {
+      playSound(audioBg, 0.4);
+    }
+    
+    requestAnimationFrame(tick);
+  }
+
+  // ═══════════════ ВЗАИМОДЕЙСТВИЕ С ПАНЕЛЬЮ ═══════════════
+  window.toggleSwitch = function(index) {
+    if (isPanelLocked || isGameOver || rebootInProgress || isRebootingDone) return;
+    switchStates[index] = !switchStates[index];
+    document.getElementById('sw'+index).classList.toggle('on', switchStates[index]);
+  };
+
+  window.onCardSlot = function() {
+    if (isGameOver || isPanelLocked || rebootInProgress) return;
+    playSound(audioKeycard, 0.8);
+    flashMessage('ACCESS DENIED. CAPTAIN CLEARANCE REQUIRED.', 'error');
+  };
+
+  window.onRedBtn = function() {
+    if (isGameOver || isPanelLocked || rebootInProgress) return;
+    if (isAbortUnlocked) {
+      winGame();
+    } else {
+      flashMessage('MANUAL OVERRIDE DENIED.', 'error');
+    }
+  };
+
+  function onKeyPress(e, btn) {
+    e.preventDefault();
+    if (rebootInProgress || !timerRunning || isPanelLocked || isGameOver) return;
+
+    btn.classList.add('active');
+    setTimeout(() => btn.classList.remove('active'), 150);
+
+    const char = btn.textContent;
+
+    if (isRebootingDone && !isAbortUnlocked) {
+      if (char === secretCode[inputBuffer.length]) {
+        inputBuffer.push(char);
+        if (inputBuffer.length === secretCode.length) {
+          isAbortUnlocked = true;
+          flashMessage('OVERRIDE ACCEPTED. PRESS RED BTN.', 'success');
+          document.getElementById('redBtn').classList.add('active-abort');
+        } else {
+          screenMessage.className = '';
+          screenMessage.textContent = `INPUT: ${inputBuffer.join(' > ')}`;
+        }
+      } else {
+        inputBuffer = [];
+        timeLeft = Math.max(0, timeLeft - 5);
+        flashMessage('WRONG SEQUENCE -5s', 'error');
+        checkLock();
+      }
+      return;
+    }
+
+    if (char === 'RST' && !isRebootingDone) {
+      const isCorrect = switchStates.every((val, i) => val === targetSwitches[i]);
+      if (isCorrect) {
+        const isReal = Math.random() > 0.5;
+        triggerReboot(isReal);
+      } else {
+        timeLeft = Math.max(0, timeLeft - 5);
+        flashMessage('INTERLOCK FAIL -5s', 'error');
+        checkLock();
+      }
+      return;
+    }
+  }
+
+  // ═══════════════ ЛОГИКА ПЕРЕЗАГРУЗКИ ═══════════════
+  function triggerReboot(isReal) {
+    rebootInProgress = true;
+    timerRunning = false;
+    
+    if (audioBg) audioBg.pause();
+    
+    document.body.classList.add('rebooting');
+    relayTarget.innerText = `BYPASSING INTERLOCKS...`;
+    
+    playSound(audioRebootSys, 0.8);
+    
+    screenMessage.className = '';
+    screenMessage.textContent = 'REBOOTING...';
+
+    if (isReal) {
+        const codeSource = ['N2', 'SYS', 'CMD', 'FAN', 'GRD', 'SEC'];
+        const shuffled = [...codeSource].sort(() => Math.random() - 0.5);
+        secretCode = [shuffled[0], shuffled[1], shuffled[2]];
+
+        setTimeout(() => { if(rebootInProgress) screenMessage.textContent = 'MEM CHECK OK'; }, 2000);
+        setTimeout(() => {
+            if(rebootInProgress) {
+                screenMessage.className = 'locked';
+                screenMessage.innerHTML = `OVERRIDE CODE:<br>${secretCode.join(' > ')}`;
+            }
+        }, 4000);
+    } else {
+        setTimeout(() => {
+            if(rebootInProgress) screenMessage.textContent = 'MEM CHECK FAILED';
+        }, 4000);
+    }
+
+    setTimeout(() => {
+      rebootInProgress = false;
+      timerRunning = true;
+      lastTimestamp = performance.now();
+      document.body.classList.remove('rebooting');
+      
+      if (isReal) {
+          timeLeft = 55.0; 
+          isRebootingDone = true;
+          relayTarget.innerText = `SYSTEM OVERRIDE READY`;
+          screenMessage.className = '';
+          screenMessage.textContent = `INPUT: WAITING...`;
+      } else {
+          flashMessage('SYS ERROR: REBOOT FAILED', 'error');
+      }
+
+      if (audioBg && !isPanelLocked) playSound(audioBg, 0.4);
+
+      switchStates = [false, false, false, false];
+      [0,1,2,3].forEach(i => document.getElementById('sw'+i).classList.remove('on'));
+      
+      checkLock();
+    }, REBOOT_DURATION);
+  }
+
+  function flashMessage(text, type) {
+    screenMessage.className = type;
+    screenMessage.textContent = text;
+    terminalBody.classList.add('error-flash');
+    
+    setTimeout(() => {
+      terminalBody.classList.remove('error-flash');
+      if (isRebootingDone && !isAbortUnlocked && !rebootInProgress) {
+          screenMessage.className = '';
+          screenMessage.textContent = `INPUT: ${inputBuffer.length > 0 ? inputBuffer.join(' > ') : 'WAITING...'}`;
+      } else if (!isPanelLocked && !isGameOver && !rebootInProgress) {
+          screenMessage.textContent = '';
+          screenMessage.className = '';
+      }
+    }, 1500);
+  }
+
+  function checkLock() { if (timeLeft <= LOCK_TIME && !isPanelLocked && !isRebootingDone) lockPanel(); }
+
+  function lockPanel() {
+    isPanelLocked = true;
+    document.body.classList.add('panic', 'locked');
+    if (audioBg) audioBg.pause();
+
+    screenMessage.className = 'locked';
+    screenMessage.innerHTML = `DETONATION IN PROGRESS<br><br>THE PANEL IS LOCKED`;
+    
+    buttons.forEach(b => b.style.pointerEvents = 'none');
+  }
+
+  function winGame() {
+    isGameOver = true;
+    timerRunning = false;
+    document.body.classList.remove('panic', 'locked');
+    terminalBody.style.borderColor = '#4ade80';
+    
+    pauseAllAudio();
+    alarmLight.classList.remove('active');
+
+    playSound(audioDefused, 0.8);
+
+    screenTimer.className = 'safe';
+    screenMessage.className = 'success';
+    screenMessage.textContent = 'READY';
+    
+    document.getElementById('redBtn').classList.remove('active-abort');
+    relayTarget.innerText = `BOMB DEFUSED`;
+    buttons.forEach(b => b.style.pointerEvents = 'none');
+  }
+
+  function gameOver() {
+    isGameOver = true;
+    timerRunning = false;
+    document.body.classList.remove('panic');
+    
+    pauseAllAudio();
+    alarmLight.classList.remove('active');
+    playSound(audioBoom, 1.0);
+
+    screenTimer.className = 'red';
+    screenMessage.className = 'error';
+    screenMessage.textContent = 'BOOM';
+    relayTarget.innerText = `DETONATION COMPLETE`;
+    buttons.forEach(b => b.style.pointerEvents = 'none');
+  }
+
+  function tick(now) {
+    if (timerRunning && !rebootInProgress && !isGameOver) {
+      const dt = (now - lastTimestamp) / 1000;
+      timeLeft -= dt;
+      
+      // Воспроизведение ReloadDetonation50sec.mp3
+      if (isRebootingDone && timeLeft <= 55.0 && !played50s) {
+          played50s = true;
+          playSound(audioReboot50, 0.8);
+      }
+
+      // Воспроизведение Detonation30sec.mp3
+      if (timeLeft <= 35.0 && !played30s) {
+          played30s = true;
+          playSound(audio30, 0.9);
+          alarmLight.classList.add('active');
+      }
+
+      if (timeLeft <= LOCK_TIME && !isPanelLocked && !isRebootingDone) lockPanel();
+      if (timeLeft <= 0) { timeLeft = 0; gameOver(); return; }
+    }
+    lastTimestamp = now;
+    updateUI();
+    requestAnimationFrame(tick);
+  }
+
+  function updateUI() {
+    if (isGameOver && timeLeft <= 0) return;
+
+    const m = Math.floor(timeLeft / 60);
+    const s = Math.floor(timeLeft % 60);
+    const ms = Math.floor((timeLeft % 1) * 100);
+    
+    screenTimer.className = '';
+    if (timeLeft > 60) screenTimer.classList.add('safe');
+    else if (timeLeft > 30) screenTimer.classList.add('orange');
+    else screenTimer.classList.add('red');
+
+    screenTimer.textContent = `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}:${String(ms).padStart(2, '0')}`;
+  }
+</script>
+</div></div>
+<script src="az5_alpha_terminal.js"></script><script src="az5_v0.7.js"></script><script>
+let alphaTerminal=null;let alphaResultSent=false;
+function startAZ5(){if(alphaTerminal&&alphaTerminal.destroy){try{alphaTerminal.destroy();}catch(e){}}alphaTerminal=null;alphaResultSent=false;document.getElementById('alpha-modal').classList.remove('active');document.getElementById('menu').classList.add('hidden');AZ5.play(document.getElementById('az5-overlay')).then(result=>{if(alphaTerminal&&alphaTerminal.stopAudio){try{alphaTerminal.stopAudio();}catch(e){}}document.getElementById('alpha-modal').classList.remove('active');document.getElementById('menu').classList.remove('hidden');console.log('Результат забега:',result);});}
+function openAlphaTerminal(){const modal=document.getElementById('alpha-modal');modal.classList.add('active');AZ5.setAlphaTerminalActive(true);if(!alphaTerminal){alphaResultSent=false;alphaTerminal=window.AZ5AlphaTerminal(document.getElementById('az5-terminal-root'),win=>{if(alphaResultSent)return;alphaResultSent=true;modal.classList.remove('active');AZ5.setAlphaTerminalActive(false);AZ5.alphaResult(win);});if(AZ5.setAlphaTerminalInstance)AZ5.setAlphaTerminalInstance(alphaTerminal);if(alphaTerminal&&alphaTerminal.start)alphaTerminal.start();}}
+function closeAlphaTerminal(){/* Не уничтожаем экземпляр: таймер, сирена и состояние терминала продолжаются за закрытым окном. */document.getElementById('alpha-modal').classList.remove('active');AZ5.setAlphaTerminalActive(false);}
+</script></body></html>

@@ -115,6 +115,39 @@ if (typeof ShulerUI !== 'undefined') Minigames.register({
   }
 });
 
+if (typeof AZ5 !== 'undefined') Minigames.register({
+  id: 'az5',
+  name: 'AZ-5',
+  icon: '☢️',
+  desc: 'Зачем ты туда полез?!',
+  start: () => {
+    const sm = document.getElementById('screenMinigames');
+    const main = document.getElementById('screenMain');
+    const ov = document.getElementById('az5-overlay');
+    const modal = document.getElementById('alpha-modal');
+    if (sm) sm.classList.add('hidden');
+    if (main) main.classList.add('hidden');
+    if (ov) ov.classList.remove('hidden');
+    if (modal) modal.classList.remove('active');
+    if (window._az5AlphaTerminal && window._az5AlphaTerminal.destroy){
+      try { window._az5AlphaTerminal.destroy(); } catch(e){}
+    }
+    window._az5AlphaTerminal = null;
+    window._az5AlphaResultSent = false;
+    AZ5.play(ov).then(() => {
+      if (window._az5AlphaTerminal && window._az5AlphaTerminal.stopAudio){
+        try { window._az5AlphaTerminal.stopAudio(); } catch(e){}
+      }
+      if (modal) modal.classList.remove('active');
+      if (ov) ov.classList.add('hidden');
+      if (sm) sm.classList.remove('hidden');
+      if (main) main.classList.remove('hidden');
+    });
+    /* обучение поверх игры (один раз; можно повторить через «❓ Как играть») */
+    if (typeof Coach !== 'undefined') Coach.run('az5');
+  }
+});
+
 Minigames.register({
   id: 'boss',
   name: 'Боссы',

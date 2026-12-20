@@ -87,6 +87,16 @@ const API = (() => {
 getAchievements(){
   return request('/api/achievements', { method: 'POST' });
 },
+
+getDailyQuests(){
+  return request('/api/quests/list', { method: 'POST' });
+},
+claimDailyQuest(questId){
+  return request('/api/quests/claim', { method: 'POST', body: { quest_id: questId } });
+},
+claimDailyEntry(){
+  return request('/api/daily/claim', { method: 'POST' });
+},
 claimAchievement(achievementId){
   return request('/api/achievements/claim', {
     method: 'POST',

@@ -1,0 +1,148 @@
+
+  /* ═══════════════ СТИЛИ ═══════════════ */
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  #az5-terminal-root {
+    background: #050505; color: #fff; font-family: 'Courier New', monospace;
+    height: 100dvh; overflow: hidden; display: flex; flex-direction: column;
+    align-items: center; justify-content: center; padding: 5px; user-select: none; touch-action: manipulation;
+  }
+  
+  #az5-terminal-root.panic { animation: bgShake 0.15s infinite; }
+  @keyframes bgShake { 0% { transform: translate(2px, 2px); } 50% { transform: translate(-2px, -2px); } 100% { transform: translate(2px, -2px); } }
+  
+  .error-flash { animation: errShake 0.3s; border-color: #ff3a3a !important; }
+  @keyframes errShake { 0% { transform: translate(0, 0); } 25% { transform: translate(-5px, 0); } 50% { transform: translate(5px, 0); } 75% { transform: translate(-5px, 0); } 100% { transform: translate(0, 0); } }
+
+  /* КРАСНЫЙ МАЯК */
+  #alarmLight {
+    position: absolute; inset: 0; pointer-events: none; z-index: 1;
+    background: radial-gradient(circle, rgba(255,0,0,0.6) 0%, rgba(255,0,0,0) 70%);
+    opacity: 0; transition: opacity 0.3s;
+  }
+  #alarmLight.active {
+    opacity: 1;
+    animation: alarmPulse 0.8s infinite alternate;
+  }
+  @keyframes alarmPulse { from { opacity: 0.3; } to { opacity: 0.9; } }
+
+  /* СТАРТОВЫЙ ЭКРАН */
+  #introScreen {
+    position: absolute; inset: 0; background: #000; display: flex;
+    flex-direction: column; align-items: center; justify-content: center;
+    z-index: 100; text-align: center; padding: 20px;
+  }
+  #introScreen.hidden { display: none; }
+  .intro-top { color: #ff3a3a; font-size: 16px; letter-spacing: 3px; margin-bottom: 20px; }
+  .intro-center { color: #4ade80; font-size: 52px; font-weight: bold; letter-spacing: 8px; text-shadow: 0 0 20px #4ade80; }
+  .intro-bottom { color: #ff3a3a; font-size: 16px; letter-spacing: 3px; margin-top: 20px; }
+  #startBtn {
+    margin-top: 40px; padding: 15px 40px; background: transparent; color: #fff;
+    border: 2px solid #ff3a3a; font-size: 16px; font-weight: bold; letter-spacing: 2px; cursor: pointer;
+  }
+  #startBtn:active { background: #ff3a3a; color: #000; }
+
+  /* КОРПУС ТЕРМИНАЛА */
+  #gameScreen { display: none; width: 100%; max-width: 450px; height: 100%; flex-direction: column; justify-content: center; position: relative; z-index: 2; }
+  #gameScreen.active { display: flex; }
+
+  #terminalBody {
+    width: 100%; background: #151515; border: 3px solid #2a2a2a; border-radius: 8px;
+    padding: 8px; box-shadow: inset 0 0 20px rgba(0,0,0,0.8);
+    display: flex; flex-direction: column; gap: 6px; height: 96dvh; max-height: 800px;
+    transition: border-color 0.3s;
+  }
+
+  #relayTarget {
+    font-size: 12px; color: #ffb84d; text-align: center; font-weight: bold;
+    padding: 4px; background: #111; border: 1px solid #333; border-radius: 4px;
+    letter-spacing: 1px; white-space: nowrap; overflow: hidden;
+  }
+
+  /* ЭКРАН (CRT) */
+  #screenContainer {
+    width: 100%; flex: 0 0 26%; background: #050a05; border: 3px solid #222;
+    border-radius: 5px; position: relative; display: flex; flex-direction: column; 
+    align-items: center; justify-content: center; padding: 5px;
+    box-shadow: inset 0 0 40px rgba(0,0,0,1); overflow: hidden;
+  }
+  #screenContainer::after {
+    content: ""; position: absolute; inset: 0; pointer-events: none;
+    background: linear-gradient(rgba(18, 16, 16, 0) 50%, rgba(0, 0, 0, 0.25) 50%);
+    background-size: 100% 2px;
+  }
+
+  #screenTimer {
+    font-size: clamp(32px, 8vw, 48px); font-weight: bold; color: #ffb84d; 
+    text-shadow: 0 0 15px #ffb84d; font-variant-numeric: tabular-nums;
+    letter-spacing: 2px; z-index: 2;
+  }
+  #screenTimer.red { color: #ff3a3a; text-shadow: 0 0 15px #ff3a3a; animation: pulse 0.5s infinite; }
+  #screenTimer.safe { color: #4ade80; text-shadow: 0 0 15px #4ade80; }
+
+  #screenMessage {
+    font-size: clamp(12px, 3.5vw, 16px); color: #6bb8ff; 
+    text-align: center; z-index: 2; margin-top: 5px; min-height: 20px;
+    letter-spacing: 1px; line-height: 1.2;
+  }
+  #screenMessage.error { color: #ff3a3a; font-weight: bold; text-shadow: 0 0 10px #ff3a3a;}
+  #screenMessage.success { color: #4ade80; font-weight: bold; text-shadow: 0 0 10px #4ade80;}
+  #screenMessage.locked { color: #ff3a3a; font-weight: bold; margin-top: 10px; }
+
+  /* ТУМБЛЕРЫ */
+  #switchesPanel {
+    display: flex; justify-content: space-around; align-items: center; padding: 5px;
+    background: #111; border: 1px solid #333; border-radius: 4px; flex: 0 0 auto;
+    transition: opacity 0.3s;
+  }
+  .switch-wrap { display: flex; flex-direction: column; align-items: center; gap: 3px; cursor: pointer; }
+  .switch-label { font-size: 12px; color: #888; font-weight: bold; }
+  .switch {
+    width: 24px; height: 36px; background: #222; border: 1px solid #444; border-radius: 4px;
+    position: relative; box-shadow: inset 0 2px 5px #000;
+  }
+  .switch::before {
+    content: ""; position: absolute; left: 2px; right: 2px; height: 15px; background: #444;
+    border-radius: 2px; transition: 0.1s; top: 17px;
+  }
+  .switch.on::before { top: 2px; background: #ccc; box-shadow: 0 2px 5px #000; }
+  .switch-led { width: 6px; height: 6px; border-radius: 50%; background: #300; }
+  .switch.on ~ .switch-led { background: #0f0; box-shadow: 0 0 6px #0f0; }
+
+  /* БЛОК УПРАВЛЕНИЯ */
+  #controlArea { display: flex; gap: 6px; flex: 1; min-height: 0; transition: opacity 0.3s; }
+  #mainKeys {
+    flex: 1; display: grid; grid-template-columns: repeat(4, 1fr); grid-template-rows: repeat(3, 1fr); gap: 4px;
+    background: #111; padding: 6px; border-radius: 4px; border: 1px solid #333;
+  }
+  .btn-key {
+    background: #222; border: 1px solid #444; border-radius: 3px;
+    color: #666; font-size: clamp(10px, 3vw, 14px); font-family: monospace; font-weight: bold;
+    display: flex; align-items: center; justify-content: center;
+    box-shadow: inset 0 1px 0 #444, 0 2px 0 #000;
+  }
+  .btn-key:active { transform: translateY(2px); box-shadow: none; }
+  .btn-key.active { background: #fff; color: #000; }
+  
+  #rightPanel { 
+    width: 60px; display: flex; flex-direction: column; gap: 10px; align-items: center; justify-content: center;
+    background: #111; padding: 10px 5px; border-radius: 4px; border: 1px solid #333;
+  }
+  #redBtn {
+    width: clamp(40px, 12vw, 50px); height: clamp(40px, 12vw, 50px); border-radius: 50%;
+    background: radial-gradient(circle at 30% 30%, #444, #111);
+    border: 2px solid #333; box-shadow: 0 4px 6px #000;
+    cursor: pointer; transition: 0.2s;
+  }
+  #redBtn.active-abort {
+    background: radial-gradient(circle at 30% 30%, #ff4444, #800000);
+    border-color: #f00; box-shadow: 0 0 20px #f00; animation: pulse 0.5s infinite;
+  }
+  #cardSlot {
+    width: clamp(35px, 10vw, 45px); height: clamp(40px, 12vw, 50px); background: #1a1a1a; border: 2px solid #333;
+    border-radius: 4px; display: flex; align-items: center; justify-content: center;
+    cursor: pointer; position: relative;
+  }
+  .nfc-icon { width: 16px; height: 16px; border: 2px solid #0af; border-color: #0af transparent #0af transparent; border-radius: 50%; transform: rotate(45deg); }
+
+  #az5-terminal-root.locked #switchesPanel, #az5-terminal-root.locked #controlArea { opacity: 0.15; pointer-events: none; filter: grayscale(1); }
+  .labels { display: flex; flex-direction: column; font-size: 9px; color: #555; text-align: right; margin-top: 2px; }

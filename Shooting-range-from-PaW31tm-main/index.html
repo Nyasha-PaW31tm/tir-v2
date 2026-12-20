@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
-<title>DEADEYE - 0.12.0</title>
+<title>DEADEYE - 0.13.0</title>
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
 
 <link rel="stylesheet" href="style.css?v=0.11.1">
@@ -53,6 +53,15 @@
 <link rel="stylesheet" href="styles/minigames.css?v=0.13.0">
 <link rel="stylesheet" href="styles/night_shift.css?v=0.13.1">
 <link rel="stylesheet" href="styles/coach.css?v=0.13.2">
+<link rel="stylesheet" href="styles/alt_controls.css?v=0.15.1">
+<style>
+  #az5-overlay { position: fixed; inset: 0; z-index: 9000; background: #0a0c10; }
+  #az5-overlay.hidden { display: none !important; }
+  #alpha-modal { display: none; position: fixed; inset: 0; z-index: 10000; background: rgba(0,0,0,.92); align-items: center; justify-content: center; flex-direction: column; }
+  #alpha-modal.active { display: flex; }
+  #az5-terminal-root { position: relative; width: 100%; height: 100%; max-width: 560px; max-height: 92vh; overflow: auto; }
+  #alpha-modal-close { position: fixed; top: 10px; right: 12px; z-index: 10010; padding: 8px 14px; background: #26303d; color: #fff; border: 1px solid #6b7d93; border-radius: 6px; font: 700 13px system-ui, sans-serif; cursor: pointer; }
+</style>
 
 </head>
 <body data-bg="dark">
@@ -127,7 +136,7 @@
   <section id="screenMain" class="overlay">
     <div class="menu-card">
       <div class="logo-mark">DEADEYE</div>
-      <p class="beta">0.12.0</p>
+      <p class="beta">0.13.0</p>
 
       <div class="menu-coins">🪙 <span id="menuCoins">0</span></div>
 
@@ -210,7 +219,7 @@
   <button class="pregame-extra" id="bossBtn" disabled style="grid-column: 1 / -1;">
     <span class="pregame-extra-icon">👹</span>
     <span class="pregame-extra-name">Боссы</span>
-    <span class="pregame-extra-lock">🔒 0.13.0</span>
+    <span class="pregame-extra-lock">🔒 0.14.0~0.16.0</span>
   </button>
 </div>
 
@@ -267,14 +276,16 @@
       </div>
 
       <div class="setting">
-        <span>📊 Счётчик FPS<br><small>Для отладки — реальный FPS раз в секунду</small></span>
+        <span>📊 Счётчик FPS<br></span>
         <button class="toggle off" data-fps-toggle>ВЫКЛ</button>
       </div>
       
       <div class="setting">
-  <span>🎬 Пропускать катсцены<br><small>Ульты МЛРС и другие анимации</small></span>
+  <span>🎬 Пропускать катсцены<br></span>
   <button class="toggle off" data-cutscene-toggle>ВЫКЛ</button>
 </div>
+
+      <div class="setting-block" data-alt-controls-slot></div>
 
       <button id="promoBtn" class="promo-btn">🎁 ПРОМОКОД</button>
       <button id="feedbackBtn" class="feedback-btn">💬 ОБРАТНАЯ СВЯЗЬ</button>
@@ -287,7 +298,7 @@
   <section id="screenAbout" class="overlay hidden">
     <div class="menu-card">
       <h1>О игре</h1>
-      <p class="beta">0.12.0</p>
+      <p class="beta">0.13.0</p>
       <p>DEADEYE - браузерная игра на чистом HTML/CSS/JS</p>
       <button id="backFromAbout" class="secondary">← НАЗАД</button>
     </div>
@@ -399,6 +410,8 @@
         <button class="toggle off" data-fps-toggle>ВЫКЛ</button>
       </div>
       
+      <div class="setting-block" data-alt-controls-slot></div>
+
       <div class="setting">
   <span>🎬 Пропускать катсцены</span>
   <button class="toggle off" data-cutscene-toggle>ВЫКЛ</button>
@@ -609,15 +622,50 @@
 <script src="js/UI/menu.js?v=0.13.0"></script>
 <script src="js/UI/lounge_radio.js?v=0.14.1"></script>
 <script src="js/UI/afk.js?v=0.14.1"></script>
+<script src="az5_alpha_terminal.js"></script>
+<script src="az5_v0.7.js"></script>
+<script>
+window._az5AlphaTerminal = null;
+window._az5AlphaResultSent = false;
+window.openAlphaTerminal = function(){
+  var modal = document.getElementById('alpha-modal');
+  var root = document.getElementById('az5-terminal-root');
+  if (!modal || !root || typeof window.AZ5AlphaTerminal !== 'function') return;
+  modal.classList.add('active');
+  if (typeof AZ5 !== 'undefined' && AZ5.setAlphaTerminalActive) AZ5.setAlphaTerminalActive(true);
+  if (!window._az5AlphaTerminal){
+    window._az5AlphaResultSent = false;
+    window._az5AlphaTerminal = window.AZ5AlphaTerminal(root, function(win){
+      if (window._az5AlphaResultSent) return;
+      window._az5AlphaResultSent = true;
+      modal.classList.remove('active');
+      if (typeof AZ5 !== 'undefined'){
+        AZ5.setAlphaTerminalActive(false);
+        AZ5.alphaResult(win);
+      }
+    });
+    if (typeof AZ5 !== 'undefined' && AZ5.setAlphaTerminalInstance) AZ5.setAlphaTerminalInstance(window._az5AlphaTerminal);
+    if (window._az5AlphaTerminal && window._az5AlphaTerminal.start) window._az5AlphaTerminal.start();
+  }
+};
+window.closeAlphaTerminal = function(){
+  var modal = document.getElementById('alpha-modal');
+  if (modal) modal.classList.remove('active');
+  if (typeof AZ5 !== 'undefined' && AZ5.setAlphaTerminalActive) AZ5.setAlphaTerminalActive(false);
+};
+</script>
 <script src="js/UI/minigames.js?v=0.14.1"></script>
 <script src="js/UI/coach.js?v=0.13.2"></script>
 <script src="js/UI/shop.js?v=0.11.1"></script>
 <script src="js/UI/roulette.js?v=0.11.1"></script>
 <script src="js/UI/rating.js?v=0.11.1"></script>
 <script src="js/UI/history.js?v=0.11.1"></script>
+<script src="js/UI/controls_cfg.js?v=0.15.1"></script>
 <script src="js/UI/setting.js?v=0.11.1"></script>
 <script src="js/UI/profile.js?v=0.11.1"></script>
-<script src="js/UI/daily.js?v=0.11.1"></script>
+<script src="js/daily.data.js?v=0.15.0"></script>
+<script src="js/daily.js?v=0.15.0"></script>
+<script src="js/UI/daily.js?v=0.15.0"></script>
 <script src="js/UI/achievements.js?v=0.11.1"></script>
 <script src="js/UI/about.js?v=0.11.1"></script>
 
@@ -636,6 +684,11 @@ document.addEventListener('DOMContentLoaded', function(){
 
 <!-- ═══ ОВЕРЛЕЙ КАТСЦЕНЫ ═══ -->
 <div id="cutsceneOverlay" class="hidden"></div>
+<div id="az5-overlay" class="hidden"></div>
+<div id="alpha-modal">
+  <button id="alpha-modal-close" type="button" onclick="window.closeAlphaTerminal()">✕ Закрыть терминал</button>
+  <div id="az5-terminal-root"></div>
+</div>
 
 </body>
 </html>

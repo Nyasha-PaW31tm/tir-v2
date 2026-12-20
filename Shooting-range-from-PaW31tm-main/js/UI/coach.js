@@ -208,7 +208,7 @@ const Coach = (() => {
           enter: () => keep('normal', 1), keep: () => keep('normal', 1),
           wait: () => st.moved > 160 },
         { ico: '💥', title: 'Выстрел', sel: '#fire',
-          text: key('Кнопка <b>ВЫСТРЕЛ</b> (или клавиша <b>Пробел</b>). Одним пальцем целишься, другим стреляешь.', 'Кнопка <b>ВЫСТРЕЛ</b> — одним пальцем целишься, другим стреляешь.'),
+          text: 'Кнопка <b>ВЫСТРЕЛ</b> — одним пальцем целишься, другим стреляешь. На ПК: <b>Space</b> (Пробел).',
           task: 'Нажми ВЫСТРЕЛ', ok: 'Бах! Теперь попадём.',
           keep: () => keep('normal', 1),
           wait: () => st.shots >= 1 },
@@ -237,14 +237,14 @@ const Coach = (() => {
           keep: () => keepAny(3),
           wait: () => { const u = ultState(); return u.a >= u.b; }, delay: 700 },
         { ico: '🚀', title: 'Залп!', sel: '#ultimate',
-          text: key('Нажми <b>ULT</b> (или клавишу <b>E</b>) — выпустится залп по мишеням.', 'Нажми <b>ULT</b> — выпустится залп по мишеням.'),
+          text: 'Нажми <b>ULT</b> — выпустится залп по мишеням. На ПК: клавиша <b>E</b>.',
           task: 'Нажми ULT', ok: 'Вот это залп!',
           keep: () => keepAny(3),
           wait: () => window._ultJustFired || ultState().a === 0, delay: 1400 },
         { ico: '⏸', title: 'Пауза', sel: '#pauseBtn',
           text: 'Эта кнопка ставит игру на паузу. Там же — громкость и выход в меню.', btn: 'Ясно →' },
         { final: true, ico: '🏁', title: 'Обучение пройдено!',
-          text: 'Цель обычного режима — <b>10 000 очков</b>. Перед забегом можно включить лазерный указатель и реализм — они меняют очки. Удачи!',
+          text: 'Цель обычного режима — <b>10 000 очков</b>. На ПК: <b>Space</b> — выстрел, <b>E</b> — ульта. Перед забегом можно включить лазерный указатель и реализм. Удачи!',
           buttons: [
             { t: '▶ Начать забег', cls: 'primary', fn: () => finish('play') },
             { t: '↻ Пройти ещё раз', cls: 'ghost', fn: () => finish('again') },
@@ -352,7 +352,7 @@ const Coach = (() => {
         { ico: '🔦', title: 'Темнота',
           text: 'Ночью видно только вокруг прицела, пуль и вспышек. <b>Стреляй — выстрелы освещают местность.</b> К рассвету светлеет.', btn: 'Дальше →' },
         { ico: '🧎', title: 'Пригнуться', sel: '#nsCrouch',
-          text: key('Зажми <b>ПРИГНУТЬСЯ</b> (или клавишу <b>C</b> / <b>↓</b>) — пули летят над головой. В приседе стрелять нельзя.', 'Зажми и держи <b>ПРИГНУТЬСЯ</b> — пули летят над головой. В приседе стрелять нельзя.'),
+          text: 'Зажми и держи <b>ПРИГНУТЬСЯ</b> — пули летят над головой. В приседе стрелять нельзя. На ПК: удерживай <b>C</b> или <b>↓</b>.',
           task: 'Зажми ПРИГНУТЬСЯ', ok: 'Так и прячутся от пуль. Отпусти кнопку.',
           wait: () => dbg().crouch, delay: 1100 },
         { ico: '🎯', title: 'Первый враг', sel: () => document.querySelectorAll('.ns-enemy'),
@@ -366,7 +366,7 @@ const Coach = (() => {
           enter: () => NightShift.setFrozen(false),
           wait: () => !!document.querySelector('.ns-enemy.ns-tele'), delay: 50 },
         { ico: '🛡', title: 'Он целится!', sel: () => document.querySelectorAll('.ns-enemy.ns-tele'),
-          text: key('Красный — <b>сейчас выстрелит</b>! Зажми <b>ПРИГНУТЬСЯ</b> (C / ↓).', 'Красный — <b>сейчас выстрелит</b>! Зажми <b>ПРИГНУТЬСЯ</b>.'),
+          text: 'Красный — <b>сейчас выстрелит</b>! Зажми <b>ПРИГНУТЬСЯ</b> (на ПК: <b>C</b> или <b>↓</b>).',
           task: 'Пригнись!', ok: 'Пуля прошла над головой.',
           enter: () => NightShift.setFrozen(true),
           wait: () => dbg().crouch, delay: 700 },
@@ -381,7 +381,7 @@ const Coach = (() => {
           text: 'Если долго не отвечать огнём, начнётся <b>давление</b>: враги бросают гранаты. Приседание от гранаты <b>не спасает</b> — убей бросающего во время замаха, и бросок сорван.',
           btn: 'Понятно →' },
         { final: true, ico: '🌅', title: 'Готов к смене!',
-          text: 'Дожить до рассвета — награда: фон «Ночь». Начинаем настоящую смену?',
+          text: 'Дожить до рассвета — награда: фон «Ночь». На ПК: <b>C</b> / <b>↓</b> — пригнуться, клик — выстрел. Начинаем настоящую смену?',
           buttons: [
             { t: '🌙 Начать смену', cls: 'primary', fn: () => finish('play') },
             { t: '↻ Пройти ещё раз', cls: 'ghost', fn: () => finish('again') },
@@ -450,6 +450,32 @@ const Coach = (() => {
     ];
   }
 
+  function az5Steps(){
+    const setPaused = v => { try { const w = window.AZ5 && AZ5.debug && AZ5.debug.world && AZ5.debug.world(); if (w && !w.end) w.paused = v; } catch(e){} };
+    return [
+      { ico: '☢️', title: 'AZ-5',
+        enter: () => setPaused(true),
+        text: 'Ты в закрытом подземном комплексе. Цель — дойти до боеголовки <b>«Альфа»</b> или выбраться через лифты <b>Gate A / Gate B</b>.',
+        btn: 'Дальше →' },
+      { ico: '🎮', title: 'Управление и бой',
+        text: 'Движение: <b>WASD</b> (или левый джойстик), <b>Shift</b> — бег. Стрельба, перезарядка (<b>R</b>), действие (<b>E</b>), смена оружия (<b>Q</b>).',
+        btn: 'Дальше →' },
+      { ico: '🧰', title: 'Карты и снаряжение',
+        text: 'Обыскивай столы и шкафы за ключ-картами (<b>L1–L3</b>), патронами и записками. В оружейной (<b>L2</b>) ждут <b>MP-5</b> и броня. Аптечки при полном HP уходят в резерв (<b>+</b> / <b>H</b>), адреналин (<b>⚡</b> / <b>G</b>) даёт скорость и плавный реген.',
+        btn: 'Дальше →' },
+      { ico: '⚠️', title: 'Угрозы комплекса',
+        text: 'Охрана и камеры поднимают тревогу и вызывают <b>Epsilon-11</b>. Без подкрепления после их гибели запустится необратимая <b>«Мёртвая Рука»</b> (90 с). Через 15 минут начнётся стерилизация <b>ЗЛС</b> газом.',
+        btn: 'Дальше →' },
+      { final: true, ico: '🚪', title: 'Удачи в комплексе',
+        exit: () => setPaused(false),
+        text: 'Повторить обучение можно кнопкой <b>«❓ Как играть»</b> на карточке AZ-5.',
+        buttons: [
+          { t: '☢️ Играть', cls: 'primary', fn: () => { setPaused(false); finish('play'); } },
+          { t: '↻ Ещё раз', cls: 'ghost', fn: () => finish('again') }
+        ] }
+    ];
+  }
+
   /* ═════════════ публичное API ═════════════ */
   function run(id){
     const replay = !!replaying[id];
@@ -460,12 +486,13 @@ const Coach = (() => {
     else if (id === 'night') p = runNight();
     else if (id === 'shuler') p = runOverlay('shuler', shulerSteps(), () => { try { ShulerUI.close(); } catch(e){} });
     else if (id === 'afk') p = runOverlay('afk', afkSteps(), () => { try { AfkRoom.close(); } catch(e){} });
+    else if (id === 'az5') p = runOverlay('az5', az5Steps(), () => { try { const w = window.AZ5 && AZ5.debug && AZ5.debug.world && AZ5.debug.world(); if (w && !w.end) w.paused = false; } catch(e){} });
     else return Promise.resolve('play');
     return p.then(r => { delete replaying[id]; return r; });
   }
 
   function replay(id){ replaying[id] = true; }
-  const has = id => ['normal', 'infinite', 'night', 'shuler', 'afk'].indexOf(id) >= 0;
+  const has = id => ['normal', 'infinite', 'night', 'shuler', 'afk', 'az5'].indexOf(id) >= 0;
 
   return { run, replay, seen, has };
 })();

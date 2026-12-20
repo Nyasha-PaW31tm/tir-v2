@@ -1,7 +1,7 @@
 /* ═══ АФК-комната: стили ═══
    Сцена — один SVG. Стена вырезана маской, дыра = окно, сквозь неё виден живой #range. */
 
-#afk-root{position:fixed;inset:0;z-index:9000;display:none;overflow:hidden;background:transparent;
+#afk-root{position:fixed;inset:0;z-index:9000;display:none;overflow:hidden;background:#0a0e14;
   font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;-webkit-user-select:none;user-select:none;
   -webkit-tap-highlight-color:transparent}
 #afk-root.afk-open{display:block}
@@ -89,3 +89,5 @@ body.afk-active #range{visibility:visible!important;opacity:1!important}
 #afk-root.afk-ny .sw-arm{stroke:#c44a4a}
 #afk-root.afk-ny .sw-arm-f{fill:#c44a4a}
 #afk-root.afk-ny .sw-far{stroke:#7e2f35}
+
+body.afk-room-open #rifleWrap, body.afk-room-open #muzzleFlash, body.afk-room-open #laser{opacity:0!important;visibility:hidden!important;pointer-events:none!important;}

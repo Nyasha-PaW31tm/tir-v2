@@ -433,7 +433,7 @@ ${nySceneSVG()}
   function open(){
     if (!root) build();
     isOpen = true;
-    root.classList.add('afk-open');
+    root.classList.add('afk-open'); document.body.classList.add('afk-room-open');
     document.body.classList.add('afk-active');
 
     if (typeof MusicManager !== 'undefined') MusicManager.suspend('afk');
@@ -448,7 +448,7 @@ ${nySceneSVG()}
     if (!isOpen) return;
     isOpen = false;
     stopAnim();
-    root.classList.remove('afk-open');
+    root.classList.remove('afk-open'); document.body.classList.remove('afk-room-open');
     document.body.classList.remove('afk-active');
 
     if (typeof MusicManager !== 'undefined') MusicManager.resume('afk');
