@@ -152,5 +152,5 @@ Minigames.register({
   id: 'boss',
   name: 'Боссы',
   icon: '👹',
-  lock: '🔒 Версия 0.13.0'
+  lock: '🔒 Версия 0.14.0–0.16.0'
 });
