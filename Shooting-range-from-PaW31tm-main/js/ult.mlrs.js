@@ -256,4 +256,4 @@ function spawnShard(x, y, I){
 })();
 
 window.GameMLRS = GameMLRS;
-console.log('[ult.mlrs] loaded');
+if (window.TIR_DEBUG) console.log('[ult.mlrs] loaded');

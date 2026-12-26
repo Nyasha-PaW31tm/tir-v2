@@ -135,6 +135,22 @@ window.AZ5AlphaTerminal = function(root, onResult){
     screenMessage.textContent = 'INITIATING DETONATION SEQUENCE...';
     screenMessage.className = '';
 
+    // Если «Альфа» уже запущена (например, случайная детонация) — не запускаем второй запуск и вторую сирену!
+    const sync = (window.AZ5 && typeof window.AZ5.getAlphaTerminalSyncState === 'function')
+      ? window.AZ5.getAlphaTerminalSyncState()
+      : null;
+    if (sync && sync.active && sync.isRandom) {
+      timeLeft = Math.max(0.1, Number(sync.timeLeft) || 90.0);
+      played50s = (timeLeft <= 55.0);
+      played30s = (timeLeft <= 35.0);
+      if (timeLeft <= 35.0 && alarmLight) alarmLight.classList.add('active');
+      updateUI();
+      screenMessage.textContent = 'DETONATION IN PROGRESS — OVERRIDE ACTIVE';
+      screenMessage.className = 'error';
+      startActualTimer(true);
+      return;
+    }
+
     // Воспроизводим заглавный звук 120secSiren.mp3; при ошибке автовоспроизведения сразу запускаем таймер
     if (audio120) {
       audio120.onended = () => startActualTimer();
@@ -152,15 +168,23 @@ window.AZ5AlphaTerminal = function(root, onResult){
     }
   };
 
-  function startActualTimer() {
+  function ensureSirenPlaying() {
+    if (isGameOver || !audioBg) return;
+    try {
+      audioBg.loop = true;
+      if (audioBg.paused) playSound(audioBg, 0.45);
+    } catch (e) {}
+  }
+
+  function startActualTimer(skipBgSiren) {
     if (timerRunning || isGameOver) return;
     
-    screenMessage.textContent = '';
+    if (!skipBgSiren) screenMessage.textContent = '';
     timerRunning = true;
     lastTimestamp = performance.now();
     
-    // Запускаем фоновую сирену (siren.mp3)
-    if (audioBg) {
+    // Запускаем фоновую сирену (siren.mp3), если не идёт внешняя дорожка случайной Альфы
+    if (audioBg && !skipBgSiren) {
       playSound(audioBg, 0.4);
     }
     
@@ -366,13 +390,25 @@ window.AZ5AlphaTerminal = function(root, onResult){
       // Воспроизведение ReloadDetonation50sec.mp3
       if (isRebootingDone && timeLeft <= 55.0 && !played50s) {
           played50s = true;
-          playSound(audioReboot50, 0.8);
+          if (audioReboot50) {
+            audioReboot50.onended = ensureSirenPlaying;
+            audioReboot50.onerror = ensureSirenPlaying;
+            playSound(audioReboot50, 0.8);
+          } else {
+            ensureSirenPlaying();
+          }
       }
 
       // Воспроизведение Detonation30sec.mp3
       if (timeLeft <= 35.0 && !played30s) {
           played30s = true;
-          playSound(audio30, 0.9);
+          if (audio30) {
+            audio30.onended = ensureSirenPlaying;
+            audio30.onerror = ensureSirenPlaying;
+            playSound(audio30, 0.9);
+          } else {
+            ensureSirenPlaying();
+          }
           alarmLight.classList.add('active');
       }
 
@@ -400,6 +436,14 @@ window.AZ5AlphaTerminal = function(root, onResult){
   }
 
 initTerminal();
+(function(){
+  const sync = (window.AZ5 && typeof window.AZ5.getAlphaTerminalSyncState === 'function')
+    ? window.AZ5.getAlphaTerminalSyncState()
+    : null;
+  if (sync && sync.active && sync.isRandom){
+    window.startGame();
+  }
+})();
 return {
   start: window.startGame,
   getState: function(){ return { timeLeft: timeLeft, timerRunning: timerRunning, isGameOver: isGameOver, isRebootingDone: isRebootingDone, isPanelLocked: isPanelLocked }; },

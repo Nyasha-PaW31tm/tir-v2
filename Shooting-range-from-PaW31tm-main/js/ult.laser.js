@@ -110,7 +110,7 @@ const GameLaser = (() => {
   function fire(){
   if (active) return;
   if (performance.now() < cooldownUntil){
-    console.log('[ult.laser] on cooldown');
+    if (window.TIR_DEBUG) console.log('[ult.laser] on cooldown');
     return;
   }
     const I = (typeof Game !== 'undefined' && Game._internals) || null;
@@ -136,7 +136,7 @@ const GameLaser = (() => {
       stop();
     }, DURATION_MS);
 
-    console.log('[ult.laser] fired');
+    if (window.TIR_DEBUG) console.log('[ult.laser] fired');
   }
 
   /* ─── Остановка ─── */
@@ -151,9 +151,9 @@ const GameLaser = (() => {
     removeBeam();
     hitTimes.clear();
 
-    console.log('[ult.laser] stopped');
+    if (window.TIR_DEBUG) console.log('[ult.laser] stopped');
     cooldownUntil = performance.now() + COOLDOWN_MS;
-console.log('[ult.laser] cooldown started: 6s');
+if (window.TIR_DEBUG) console.log('[ult.laser] cooldown started: 6s');
   }
 
   /* ─── Экспорт ─── */
@@ -172,7 +172,7 @@ console.log('[ult.laser] cooldown started: 6s');
 
   window.GameLaser = api;
 
-  console.log('[ult.laser] loaded');
+  if (window.TIR_DEBUG) console.log('[ult.laser] loaded');
 
   return api;
 })();

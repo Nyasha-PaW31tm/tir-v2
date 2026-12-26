@@ -34,6 +34,10 @@
 <link rel="stylesheet" href="skins/halloween.css">
 <link rel="stylesheet" href="skins/target-halloween.css">
 <link rel="stylesheet" href="skins/bg-halloween.css">
+<link rel="stylesheet" href="skins/target-holo.css">
+<link rel="stylesheet" href="skins/bg-newyear.css">
+<link rel="stylesheet" href="skins/railgun.css">
+<link rel="stylesheet" href="skins/az5.css">
 <link rel="stylesheet" href="skins/skins.css">
 <link rel="stylesheet" href="weapons/weapon.shotgun.css">
 <link rel="stylesheet" href="weapons/weapon.crossbow.css">
@@ -87,14 +91,16 @@ html, body {
 }
 .pv-hint{ color:#8893a3; font-size:12px; margin:-6px 0 8px; }
 
-/* Пуля летит вверх и исчезает (только для превью) */
+/* Превью: снаряд летит по рассчитанному вектору от дула к прицелу */
 .pv-bullet {
-  animation: pvBulletFly 1s linear forwards !important;
+  animation: pvBulletFly .34s linear forwards !important;
+  transform-origin: 50% 50%;
+  will-change: transform, opacity;
 }
 @keyframes pvBulletFly{
-  0%   { transform: translate(-50%, -50%); opacity: 1; }
-  80%  { opacity: 1; }
-  100% { transform: translate(-50%, -700px); opacity: 0; }
+  0%   { transform: translate(-50%, -50%) rotate(var(--shot-angle, 0deg)); opacity: 1; }
+  82%  { opacity: 1; }
+  100% { transform: translate(calc(-50% + var(--dx)), calc(-50% + var(--dy))) rotate(var(--shot-angle, 0deg)); opacity: 0; }
 }
 </style>
 </head>
@@ -114,6 +120,7 @@ html, body {
     <button class="pv-btn" data-skin="frost">❄ Мороз</button>
     <button class="pv-btn" data-skin="toxic">☣ Токсин</button>
     <button class="pv-btn" data-skin="halloween">🎃 Костяное</button>
+    <button class="pv-btn" data-skin="az5_proto">☢ АЗ-5</button>
   </div>
 
   <div class="pv-title">Оружие со своей механикой</div>
@@ -123,6 +130,7 @@ html, body {
     <button class="pv-btn" data-skin="crossbow">🏹 Арбалет</button>
     <button class="pv-btn" data-skin="paintball">🎨 Краскопульт</button>
     <button class="pv-btn" data-skin="slingshot">🪨 Рогатка</button>
+    <button class="pv-btn" data-skin="railgun">⚡ Рельсотрон</button>
   </div>
 
   <div class="pv-title">Мишени</div>
@@ -132,6 +140,7 @@ html, body {
     <button class="pv-btn" data-target="tg_radar">📡 Радар</button>
     <button class="pv-btn" data-target="tg_drone">🛸 ФПВ-дрон</button>
     <button class="pv-btn" data-target="tg_halloween">🎃 Хэллоуин</button>
+    <button class="pv-btn" data-target="tg_holo">🌀 Голограмма</button>
   </div>
 
   <div class="pv-title">Фон</div>
@@ -149,6 +158,7 @@ html, body {
   <button class="pv-btn" data-bg="nightcity">🌃 Ночной город</button>
   <button class="pv-btn" data-bg="ocean">🌊 Океан</button>
   <button class="pv-btn" data-bg="halloween">🎃 Хэллоуин</button>
+  <button class="pv-btn" data-bg="newyear">🎄 Новый год</button>
 </div>
 
   <div class="pv-title">Мишени (все типы)</div>
@@ -225,6 +235,7 @@ html, body {
 <script src="js/storage.js"></script>
 <script src="js/api.js"></script>
 <script src="js/weapons/weapons.js"></script>
+<script src="js/weapons/weapon.default.js"></script>
 <script src="js/weapons/weapon.shotgun.js"></script>
 <script src="js/weapons/weapon.fx.js"></script>
 <script src="js/weapons/weapon.crossbow.js"></script>
@@ -371,7 +382,7 @@ const Game = (function(){
       hitTarget: hit,
       hitTargetNoMiss: hit,
       miss: miss,
-      addShot(){}, addRecentShot(){}, spawnBullet(){},
+      addShot(){}, addRecentShot(){}, spawnBullet(ox, oy, tr){ if (window._pvSpawnBullet) window._pvSpawnBullet(ox, oy, tr); },
       playSfx: playSfx,
       resetMuzzleCache(){}
     }
@@ -538,15 +549,24 @@ if (ultBtn) ultBtn.onclick = () => playSfx('ult');
   }
 
   /* ─── Одна пуля ─── */
+  window._pvSpawnBullet = spawnBullet;
   function spawnBullet(offsetX, offsetY, isTracer){
     const pos = getMuzzlePos();
 
-    const angleDeg = -90; // вверх
-    const rad = angleDeg * Math.PI / 180;
-    const dist = 700;
-
-    const dx = Math.cos(rad) * dist + (offsetX || 0);
-    const dy = Math.sin(rad) * dist + (offsetY || 0);
+    // Стреляем вдоль линии от фактического центра дула к текущему прицелу.
+    // Разброс AKC задаётся смещением конечной точки, а не произвольным направлением.
+    const stageRect = range.getBoundingClientRect();
+    const targetX = aim.x / 100 * stageRect.width;
+    const targetY = aim.y / 100 * stageRect.height;
+    let vx = targetX - pos.x;
+    let vy = targetY - pos.y;
+    const length = Math.max(1, Math.hypot(vx, vy));
+    const nx = -vy / length, ny = vx / length;
+    const spread = (offsetX || 0) + (offsetY || 0);
+    const endX = targetX + nx * spread;
+    const endY = targetY + ny * spread;
+    const dx = endX - pos.x;
+    const dy = endY - pos.y;
     const angle = Math.atan2(dy, dx) * 180 / Math.PI;
 
     const b = document.createElement('div');
@@ -557,7 +577,7 @@ if (ultBtn) ultBtn.onclick = () => playSfx('ult');
     b.style.top = pos.y + 'px';
     b.style.setProperty('--dx', dx + 'px');
     b.style.setProperty('--dy', dy + 'px');
-    b.style.setProperty('--angle', (angle + 90) + 'deg');
+    b.style.setProperty('--shot-angle', angle + 'deg');
 
     range.appendChild(b);
     setTimeout(() => b.remove(), 1100);

@@ -915,5 +915,5 @@ window.MLRSCutscene = {
   debug: { setup, render, teardown }       // для предпросмотра / скриншотов
 };
 
-console.log('[cutscene] loaded');
+if (window.TIR_DEBUG) console.log('[cutscene] loaded');
 })();

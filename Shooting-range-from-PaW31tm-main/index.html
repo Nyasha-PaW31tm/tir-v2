@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
-<title>DEADEYE - 0.13.0</title>
+<title>DEADEYE - 0.13.1</title>
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
 
 <link rel="stylesheet" href="style.css?v=0.11.1">
@@ -43,6 +43,10 @@
 <link rel="stylesheet" href="skins/bg-night.css?v=0.13.0">
 <link rel="stylesheet" href="skins/bg-asinoko.css?v=0.14.1">
 <link rel="stylesheet" href="styles/afk.css?v=0.14.1">
+<!-- disabled for 0.13.1: <link rel="stylesheet" href="skins/target-holo.css?v=0.15.0"> -->
+<!-- disabled for 0.13.1: <link rel="stylesheet" href="skins/bg-newyear.css?v=0.15.0"> -->
+<!-- disabled for 0.13.1: <link rel="stylesheet" href="skins/railgun.css?v=0.15.0"> -->
+<!-- disabled for 0.13.1: <link rel="stylesheet" href="skins/az5.css?v=0.15.0"> -->
 <link rel="stylesheet" href="skins/skins.css?v=0.11.1">
 
 <link rel="stylesheet" href="weapons/weapon.shotgun.css?v=0.11.1">
@@ -136,7 +140,7 @@
   <section id="screenMain" class="overlay">
     <div class="menu-card">
       <div class="logo-mark">DEADEYE</div>
-      <p class="beta">0.13.0</p>
+      <p class="beta">0.13.1</p>
 
       <div class="menu-coins">🪙 <span id="menuCoins">0</span></div>
 
@@ -298,7 +302,7 @@
   <section id="screenAbout" class="overlay hidden">
     <div class="menu-card">
       <h1>О игре</h1>
-      <p class="beta">0.13.0</p>
+      <p class="beta">0.13.1</p>
       <p>DEADEYE - браузерная игра на чистом HTML/CSS/JS</p>
       <button id="backFromAbout" class="secondary">← НАЗАД</button>
     </div>
@@ -601,29 +605,34 @@
 <script src="js/api.js?v=0.11.1"></script>
 <script src="js/music.js?v=0.14.0"></script>
 
-<script src="js/weapons/weapons.js?v=0.11.1"></script>
+<script src="js/weapons/weapons.js?v=0.13.1"></script>
 <script src="js/weapons/weapon.shotgun.js?v=0.11.1"></script>
 <script src="js/weapons/weapon.fx.js?v=0.12.0"></script>
 <script src="js/weapons/weapon.crossbow.js?v=0.12.0"></script>
 <script src="js/weapons/weapon.paintball.js?v=0.12.0"></script>
 <script src="js/realism.js?v=0.12.1"></script>
 
-<script src="js/skins.js?v=0.11.1"></script>
+<script src="js/skins.js?v=0.13.1"></script>
 <script src="js/sync.js?v=0.11.1"></script>
 <script src="js/fps.js?v=0.11.1"></script>
-<script src="js/game.js?v=0.13.0"></script>
+<script src="js/game.js?v=0.13.1"></script>
 <script src="js/night.js?v=0.13.1"></script>
 <script src="js/night_shift.js?v=0.13.2"></script>
 <script src="js/night_enemies.js?v=0.13.1"></script>
-<script src="js/ult.laser.js?v=0.11.1"></script>
-<script src="js/cutscene.js?v=0.11.1"></script>
+<script src="js/ult.laser.js?v=0.13.1"></script>
+<script src="js/cutscene.js?v=0.13.1"></script>
 <script src="js/intro_cutscene.js?v=0.11.2"></script>
-<script src="js/ult.mlrs.js?v=0.11.1"></script>
+<script src="js/ult.mlrs.js?v=0.13.1"></script>
 <script src="js/UI/menu.js?v=0.13.0"></script>
 <script src="js/UI/lounge_radio.js?v=0.14.1"></script>
 <script src="js/UI/afk.js?v=0.14.1"></script>
-<script src="az5_alpha_terminal.js"></script>
-<script src="az5_v0.7.js"></script>
+<script src="js/az5/az5_alpha_terminal.js?v=0.13.1"></script>
+<script src="js/az5/az5_lore.js?v=0.13.1"></script>
+<script src="js/az5/az5_map.js?v=0.13.1"></script>
+<script src="js/az5/az5_loot.js?v=0.13.1"></script>
+<script src="js/az5/az5_decor.js?v=0.13.1"></script>
+<script src="js/az5/az5_dialogues.js?v=0.13.1"></script>
+<script src="js/az5/az5_v0.7.js?v=0.13.1"></script>
 <script>
 window._az5AlphaTerminal = null;
 window._az5AlphaResultSent = false;
@@ -656,7 +665,7 @@ window.closeAlphaTerminal = function(){
 </script>
 <script src="js/UI/minigames.js?v=0.14.1"></script>
 <script src="js/UI/coach.js?v=0.13.2"></script>
-<script src="js/UI/shop.js?v=0.11.1"></script>
+<script src="js/UI/shop.js?v=0.13.1"></script>
 <script src="js/UI/roulette.js?v=0.11.1"></script>
 <script src="js/UI/rating.js?v=0.11.1"></script>
 <script src="js/UI/history.js?v=0.11.1"></script>
@@ -667,7 +676,7 @@ window.closeAlphaTerminal = function(){
 <script src="js/daily.js?v=0.15.0"></script>
 <script src="js/UI/daily.js?v=0.15.0"></script>
 <script src="js/UI/achievements.js?v=0.11.1"></script>
-<script src="js/UI/about.js?v=0.11.1"></script>
+<script src="js/UI/about.js?v=0.13.1"></script>
 
 
 

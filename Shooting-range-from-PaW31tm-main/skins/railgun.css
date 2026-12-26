@@ -1,0 +1,34 @@
+/* ═══════════════════════════════════════════════════════════════
+   СКИН НА АРБАЛЕТ: РЕЛЬСОТРОН (railgun)
+   Пробивает до 2 мишеней насквозь с тем же КД, что и арбалет.
+   ═══════════════════════════════════════════════════════════════ */
+
+body.skin-railgun {
+  --r-muzzle: #3ce6ff;
+  --r-glow: 0 0 18px rgba(60, 230, 255, .9);
+}
+
+body.skin-railgun #rifleWrap {
+  filter: drop-shadow(0 0 10px rgba(0, 220, 255, .45));
+}
+
+@keyframes rgCoilPulse {
+  0%, 100% { filter: drop-shadow(0 0 4px rgba(0, 240, 255, .65)); opacity: .9; }
+  50%      { filter: drop-shadow(0 0 12px rgba(120, 255, 255, 1)); opacity: 1; }
+}
+
+body.skin-railgun .rg-coil {
+  animation: rgCoilPulse 1.4s ease-in-out infinite;
+}
+
+body.skin-railgun #muzzleFlash.fire {
+  background: radial-gradient(circle, #ffffff 0%, #78f8ff 35%, rgba(0, 180, 255, .6) 65%, transparent 100%) !important;
+  box-shadow: 0 0 28px rgba(0, 240, 255, .95) !important;
+}
+
+/* Превью в магазине */
+.shop-prev.weapon-railgun {
+  background:
+    linear-gradient(90deg, #1b2430 0%, #304258 45%, #00e5ff 48%, #00e5ff 52%, #304258 55%, #1b2430 100%);
+  box-shadow: 0 0 12px rgba(0, 229, 255, .55);
+}

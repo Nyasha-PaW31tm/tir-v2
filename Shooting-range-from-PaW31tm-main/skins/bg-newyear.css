@@ -1,0 +1,63 @@
+/* ═══════════════════════════════════════════════════════════════
+   ФОН: НОВЫЙ ГОД (bg_newyear)
+   Зимнее ночное небо, гирлянда, падающий снег и ёлочный силуэт.
+   ═══════════════════════════════════════════════════════════════ */
+
+body[data-bg="newyear"] {
+  --bg-top: #071529;
+  --bg-bottom: #0d2744;
+  --body-bg: #071529;
+}
+
+body[data-bg="newyear"] #range {
+  background: #071529 !important;
+}
+
+@keyframes nySnowFall {
+  0%   { background-position: 0px 0px, 60px -120px, 140px -220px; }
+  100% { background-position: 80px 360px, 20px 240px, 220px 140px; }
+}
+
+@keyframes nyLightsGlow {
+  0%, 100% { opacity: .88; filter: brightness(1); }
+  50%      { opacity: 1;   filter: brightness(1.3); }
+}
+
+/* Ночное зимнее небо + гирлянда сверху + ёлочное свечение снизу */
+body[data-bg="newyear"] #range::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background-color: #071529;
+  background-image:
+    /* Огоньки гирлянды вдоль верхней границы */
+    radial-gradient(circle at 12% 4%, #ffcf5c 0, #ffcf5c 4px, rgba(255, 207, 92, .35) 12px, transparent 26px),
+    radial-gradient(circle at 28% 5%, #ff5a6a 0, #ff5a6a 4px, rgba(255, 90, 106, .32) 12px, transparent 26px),
+    radial-gradient(circle at 46% 3.5%, #5cf09a 0, #5cf09a 4px, rgba(92, 240, 154, .32) 12px, transparent 26px),
+    radial-gradient(circle at 64% 5%, #5ad6ff 0, #5ad6ff 4px, rgba(90, 214, 255, .35) 12px, transparent 26px),
+    radial-gradient(circle at 82% 4%, #ffcf5c 0, #ffcf5c 4px, rgba(255, 207, 92, .35) 12px, transparent 26px),
+    /* Тёплое отражение ёлочной подсветки снизу */
+    radial-gradient(ellipse 65% 28% at 18% 98%, rgba(28, 118, 86, .48), transparent 72%),
+    radial-gradient(ellipse 65% 28% at 84% 98%, rgba(22, 102, 78, .44), transparent 72%),
+    radial-gradient(ellipse 50% 24% at 50% 100%, rgba(255, 198, 92, .2), transparent 75%),
+    /* Основной зимний градиент */
+    linear-gradient(180deg, #061326 0%, #0b223d 55%, #123456 88%, #dcebff 100%);
+  animation: nyLightsGlow 3.2s ease-in-out infinite;
+}
+
+/* Лёгкий падающий снег */
+body[data-bg="newyear"] #range::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background-image:
+    radial-gradient(2px 2px at 40px 60px, rgba(255, 255, 255, .9), transparent 100%),
+    radial-gradient(3px 3px at 140px 160px, rgba(235, 246, 255, .72), transparent 100%),
+    radial-gradient(2px 2px at 260px 90px, rgba(255, 255, 255, .65), transparent 100%);
+  background-size: 300px 360px, 280px 360px, 340px 360px;
+  animation: nySnowFall 11s linear infinite;
+}

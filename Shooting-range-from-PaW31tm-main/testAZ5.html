@@ -17,19 +17,19 @@ html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#080b10;col
 #az5-terminal-root #rightPanel{flex:0 0 60px!important;width:60px!important}
 #alpha-close{position:relative;right:auto;bottom:auto;top:auto;z-index:30;background:#2d333b;padding:7px 10px;font-size:12px;opacity:.9;max-width:calc(100vw - 16px);min-height:44px;flex:0 0 48px;margin:3px 8px;align-self:center}
 @media(max-height:520px){#az5-terminal-root #relayTarget{font-size:10px;padding:2px}#az5-terminal-root #screenContainer{flex-basis:20%}#az5-terminal-root .switch{height:28px}#az5-terminal-root .switch::before{top:12px;height:12px}#az5-terminal-root .switch.on::before{top:2px}}
-</style><link rel="stylesheet" href="az5_alpha_terminal.css"></head><body>
+</style><link rel="stylesheet" href="styles/az5/az5_alpha_terminal.css"></head><body>
 <div id="menu"><h2>DEADEYE — АЗ-5</h2><p>Демо игры с терминалом боеголовки «Альфа»</p><button onclick="startAZ5()">Начать игру</button></div><div id="az5-overlay" class="hidden"></div>
 <div id="alpha-modal"><button id="alpha-close" onclick="closeAlphaTerminal()">ВЕРНУТЬСЯ В КОМПЛЕКС</button><div id="az5-terminal-root">
 
 <!-- ═══════════════ ЗВУКИ ═══════════════ -->
-<audio id="sndBackground" src="sounds/siren.mp3" loop preload="auto"></audio>
-<audio id="snd120" src="sounds/120secSiren.mp3" preload="auto"></audio>
-<audio id="snd30" src="sounds/Detonation30sec.mp3" preload="auto"></audio>
-<audio id="sndRebootSys" src="sounds/ReloadSys.mp3" preload="auto"></audio>
-<audio id="sndReboot50" src="sounds/ReloadDetonation50sec.mp3" preload="auto"></audio>
+<audio id="sndBackground" src="sounds/az5/siren.mp3" loop preload="auto"></audio>
+<audio id="snd120" src="sounds/az5/120secSiren.mp3" preload="auto"></audio>
+<audio id="snd30" src="sounds/az5/Detonation30sec.mp3" preload="auto"></audio>
+<audio id="sndRebootSys" src="sounds/az5/ReloadSys.mp3" preload="auto"></audio>
+<audio id="sndReboot50" src="sounds/az5/ReloadDetonation50sec.mp3" preload="auto"></audio>
 <audio id="sndBoom" src="sounds/boom.mp3" preload="auto"></audio>
-<audio id="sndKeycard" src="sounds/KeycardUse2.mp3" preload="auto"></audio>
-<audio id="sndDefused" src="sounds/ReloadSys.mp3" preload="auto"></audio>
+<audio id="sndKeycard" src="sounds/az5/KeycardUse2.mp3" preload="auto"></audio>
+<audio id="sndDefused" src="sounds/az5/ReloadSys.mp3" preload="auto"></audio>
 
 <!-- ═══════════════ ИНТЕРФЕЙС ═══════════════ -->
 <div id="introScreen">
@@ -470,7 +470,7 @@ html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#080b10;col
   }
 </script>
 </div></div>
-<script src="az5_alpha_terminal.js"></script><script src="az5_v0.7.js"></script><script>
+<script src="js/az5/az5_alpha_terminal.js"></script><script src="js/az5/az5_lore.js"></script><script src="js/az5/az5_map.js"></script><script src="js/az5/az5_loot.js"></script><script src="js/az5/az5_decor.js"></script><script src="js/az5/az5_dialogues.js"></script><script src="js/az5/az5_v0.7.js"></script><script>
 let alphaTerminal=null;let alphaResultSent=false;
 function startAZ5(){if(alphaTerminal&&alphaTerminal.destroy){try{alphaTerminal.destroy();}catch(e){}}alphaTerminal=null;alphaResultSent=false;document.getElementById('alpha-modal').classList.remove('active');document.getElementById('menu').classList.add('hidden');AZ5.play(document.getElementById('az5-overlay')).then(result=>{if(alphaTerminal&&alphaTerminal.stopAudio){try{alphaTerminal.stopAudio();}catch(e){}}document.getElementById('alpha-modal').classList.remove('active');document.getElementById('menu').classList.remove('hidden');console.log('Результат забега:',result);});}
 function openAlphaTerminal(){const modal=document.getElementById('alpha-modal');modal.classList.add('active');AZ5.setAlphaTerminalActive(true);if(!alphaTerminal){alphaResultSent=false;alphaTerminal=window.AZ5AlphaTerminal(document.getElementById('az5-terminal-root'),win=>{if(alphaResultSent)return;alphaResultSent=true;modal.classList.remove('active');AZ5.setAlphaTerminalActive(false);AZ5.alphaResult(win);});if(AZ5.setAlphaTerminalInstance)AZ5.setAlphaTerminalInstance(alphaTerminal);if(alphaTerminal&&alphaTerminal.start)alphaTerminal.start();}}

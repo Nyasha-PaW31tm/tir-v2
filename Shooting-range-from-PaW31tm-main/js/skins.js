@@ -36,7 +36,7 @@ const Skins = (() => {
     Weapons.applyFromBody();
   }
 
-  console.log('[skins] applied:', id);
+  if (window.TIR_DEBUG) console.log('[skins] applied:', id);
 }
 
 /* ★ Применение скина мишеней */
@@ -53,7 +53,7 @@ function applyTargetSkin(targetId) {
   }
   
   Storage.setActiveTargetSkin(id);
-  console.log('[skins] target applied:', id);
+  if (window.TIR_DEBUG) console.log('[skins] target applied:', id);
 }
 
 function loadTargetFromStorage() {

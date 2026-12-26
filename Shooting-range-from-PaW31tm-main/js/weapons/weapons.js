@@ -46,7 +46,7 @@ const Weapons = (() => {
 
   function register(id, config){
     registry[id] = Object.assign({ id }, config);
-    console.log('[weapons] registered:', id);
+    if (window.TIR_DEBUG) console.log('[weapons] registered:', id);
   }
 
   function getActive(){
@@ -84,7 +84,7 @@ const Weapons = (() => {
       Game._internals.resetMuzzleCache();
     }
 
-    console.log('[weapons] model applied:', id || 'default');
+    if (window.TIR_DEBUG) console.log('[weapons] model applied:', id || 'default');
   }
 
   function applyFromBody(){

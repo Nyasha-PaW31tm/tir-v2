@@ -1,0 +1,98 @@
+/* ═══════════════════════════════════════════════════════════════
+   СКИН МИШЕНЕЙ: ГОЛОГРАММА (tg_holo)
+   Полупрозрачные неоновые кольца со сканлайнами и лёгким глитчем.
+   ═══════════════════════════════════════════════════════════════ */
+
+@keyframes tgtHoloPulse {
+  0%, 100% { filter: brightness(1) drop-shadow(0 0 8px rgba(0, 240, 255, .65)); opacity: .94; }
+  48%      { filter: brightness(1.18) drop-shadow(0 0 14px rgba(255, 0, 200, .55)); opacity: .98; }
+  50%      { filter: brightness(1.32) drop-shadow(0 0 18px rgba(0, 255, 255, .9)); opacity: .78; }
+  52%      { filter: brightness(1.05) drop-shadow(0 0 10px rgba(0, 240, 255, .7)); opacity: .96; }
+}
+
+/* ─── ОБЫЧНАЯ ─── */
+body.target-skin-holo .target.normal {
+  background:
+    repeating-linear-gradient(
+      0deg,
+      rgba(0, 255, 255, .14) 0px,
+      rgba(0, 255, 255, .14) 2px,
+      transparent 2px,
+      transparent 5px
+    ),
+    radial-gradient(circle,
+      rgba(0, 245, 255, .85) 0%, rgba(0, 245, 255, .85) 24%,
+      rgba(8, 22, 42, .52) 26%, rgba(8, 22, 42, .52) 40%,
+      rgba(255, 0, 204, .7) 42%, rgba(255, 0, 204, .7) 56%,
+      rgba(8, 22, 42, .52) 58%, rgba(8, 22, 42, .52) 72%,
+      rgba(0, 245, 255, .82) 74%, rgba(0, 245, 255, .82) 100%);
+  box-shadow:
+    inset 0 0 10px rgba(0, 255, 255, .55),
+    0 0 0 2px rgba(0, 255, 255, .8),
+    0 0 18px rgba(0, 230, 255, .6),
+    0 0 30px rgba(255, 0, 190, .35);
+  animation: tgtHoloPulse 2.4s ease-in-out infinite;
+}
+
+/* ─── БЫСТРАЯ ─── */
+body.target-skin-holo .target.fast {
+  background:
+    repeating-linear-gradient(
+      0deg,
+      rgba(255, 240, 120, .16) 0px,
+      rgba(255, 240, 120, .16) 2px,
+      transparent 2px,
+      transparent 5px
+    ),
+    radial-gradient(circle,
+      rgba(255, 235, 90, .88) 0%, rgba(255, 235, 90, .88) 26%,
+      rgba(22, 16, 40, .55) 28%, rgba(22, 16, 40, .55) 44%,
+      rgba(0, 240, 255, .78) 46%, rgba(0, 240, 255, .78) 64%,
+      rgba(22, 16, 40, .55) 66%, rgba(255, 235, 90, .75) 100%);
+  box-shadow:
+    inset 0 0 10px rgba(255, 235, 90, .6),
+    0 0 0 2px rgba(0, 245, 255, .85),
+    0 0 20px rgba(255, 220, 60, .65);
+  animation: tgtHoloPulse 1.5s ease-in-out infinite;
+}
+
+/* ─── ТЯЖЁЛАЯ / БРОНЯ ─── */
+body.target-skin-holo .target.heavy,
+body.target-skin-holo .target.big {
+  background:
+    repeating-linear-gradient(
+      0deg,
+      rgba(170, 120, 255, .18) 0px,
+      rgba(170, 120, 255, .18) 2px,
+      transparent 2px,
+      transparent 5px
+    ),
+    radial-gradient(circle,
+      rgba(180, 120, 255, .85) 0%, rgba(180, 120, 255, .85) 30%,
+      rgba(15, 10, 35, .6) 32%, rgba(15, 10, 35, .6) 48%,
+      rgba(0, 245, 255, .72) 50%, rgba(0, 245, 255, .72) 72%,
+      rgba(180, 120, 255, .8) 100%);
+  box-shadow:
+    0 0 0 2px rgba(180, 120, 255, .9),
+    0 0 20px rgba(150, 90, 255, .65);
+  animation: tgtHoloPulse 2.8s ease-in-out infinite;
+}
+
+/* ─── БОМБА / ШТРАФНАЯ ─── */
+body.target-skin-holo .target.bomb {
+  background:
+    repeating-linear-gradient(
+      0deg,
+      rgba(255, 60, 80, .24) 0px,
+      rgba(255, 60, 80, .24) 2px,
+      transparent 2px,
+      transparent 4px
+    ),
+    radial-gradient(circle,
+      rgba(255, 45, 75, .92) 0%, rgba(255, 45, 75, .92) 38%,
+      rgba(30, 6, 12, .75) 40%, rgba(30, 6, 12, .75) 62%,
+      rgba(255, 0, 110, .82) 64%, rgba(255, 0, 110, .82) 100%);
+  box-shadow:
+    0 0 0 2px rgba(255, 45, 75, .9),
+    0 0 22px rgba(255, 35, 65, .75);
+}

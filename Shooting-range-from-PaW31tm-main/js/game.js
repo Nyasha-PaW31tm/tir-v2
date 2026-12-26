@@ -1602,7 +1602,7 @@ document.addEventListener('pointerdown', function unlockAudio(){
     p.then(function(){
       window._audioUnlocked = true;
       window._audioKeepAlive = silent;
-      console.log('[audio] unlocked + keep-alive started');
+      if (window.TIR_DEBUG) console.log('[audio] unlocked + keep-alive started');
     }).catch(function(){});
   } else {
     window._audioUnlocked = true;

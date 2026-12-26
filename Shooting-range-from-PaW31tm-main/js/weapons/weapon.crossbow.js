@@ -348,4 +348,104 @@
     }
   });
 
+
+  /* ★ Скин на Арбалет: Рельсотрон (та же физика: 2 мишени насквозь и тот же КД) */
+  const RAILGUN_MODEL = `
+    <svg class="cb-svg rg-svg" viewBox="0 0 190 220" width="190" height="220"
+         data-muzzle-distance="172" xmlns="http://www.w3.org/2000/svg">
+      <defs>
+        <linearGradient id="rgMetal" x1="0" x2="1" y1="0" y2="0">
+          <stop offset="0" stop-color="#17202b"/>
+          <stop offset=".5" stop-color="#4e6176"/>
+          <stop offset="1" stop-color="#17202b"/>
+        </linearGradient>
+        <linearGradient id="rgBeam" x1="0" x2="0" y1="0" y2="1">
+          <stop offset="0" stop-color="#9cffff"/>
+          <stop offset="1" stop-color="#008cff"/>
+        </linearGradient>
+      </defs>
+      <rect x="78" y="138" width="34" height="72" rx="6" fill="#18202a" stroke="#3c4f63" stroke-width="2"/>
+      <rect x="70" y="96" width="50" height="48" rx="5" fill="url(#rgMetal)" stroke="#2c3e52" stroke-width="2"/>
+      <rect x="74" y="16" width="13" height="86" rx="3" fill="url(#rgMetal)" stroke="#00d8ff" stroke-width="1.5"/>
+      <rect x="103" y="16" width="13" height="86" rx="3" fill="url(#rgMetal)" stroke="#00d8ff" stroke-width="1.5"/>
+      <rect class="rg-coil" x="90" y="12" width="10" height="90" rx="2" fill="url(#rgBeam)"/>
+      <rect class="rg-coil" x="84" y="106" width="22" height="10" rx="3" fill="#00e5ff"/>
+      <rect class="rg-coil" x="84" y="122" width="22" height="10" rx="3" fill="#00aaff"/>
+      <circle cx="95" cy="14" r="5" fill="#d9ffff"/>
+    </svg>
+  `;
+  let rgLastFire = -1e9;
+  Weapons.register('railgun', {
+    name: 'Рельсотрон',
+    model: RAILGUN_MODEL,
+    cooldown: COOLDOWN_MS,
+    onEquip: function(){},
+    canFire: function(){ return !window._laserActive && (now() - rgLastFire >= COOLDOWN_MS); },
+    fire: function(){
+      const G = Game._internals;
+      if (!G || !G.getGame() || window._laserActive) return;
+      if (now() - rgLastFire < COOLDOWN_MS) return;
+      rgLastFire = now();
+
+      const aim = G.getAim();
+      const range = document.getElementById('range');
+      const rRect = range.getBoundingClientRect();
+      const wrap = document.getElementById('rifleWrap');
+      const wRect = wrap.getBoundingClientRect();
+      const ox = (wRect.left + wRect.width * 0.5) - rRect.left;
+      const oy = (wRect.top + wRect.height * 0.25) - rRect.top;
+      const tx = aim.x - rRect.left;
+      const ty = aim.y - rRect.top;
+      const dx = tx - ox, dy = ty - oy;
+      const len = Math.hypot(dx, dy) || 1;
+      const ux = dx / len, uy = dy / len;
+
+      G.addShot();
+      G.addRecentShot();
+      G.playSfx('shot');
+      const flash = document.getElementById('muzzleFlash');
+      if (wrap){ wrap.classList.remove('recoil'); void wrap.offsetWidth; wrap.classList.add('recoil'); }
+      if (flash){ flash.classList.remove('fire'); void flash.offsetWidth; flash.classList.add('fire'); }
+
+      if (typeof WeaponFX !== 'undefined' && WeaponFX.tone){
+        WeaponFX.tone({ type: 'sawtooth', f0: 980, f1: 120, dur: 0.22, gain: 0.22 });
+      }
+      if (range){
+        const beam = document.createElement('div');
+        const ang = Math.atan2(dy, dx) * 180 / Math.PI;
+        const beamLen = Math.max(rRect.width, rRect.height) * 1.15;
+        beam.style.cssText = 'position:absolute;left:' + ox + 'px;top:' + oy + 'px;width:' + beamLen + 'px;height:4px;transform-origin:0 50%;transform:rotate(' + ang + 'deg);background:linear-gradient(90deg,#fff,#00f0ff,rgba(0,150,255,0));box-shadow:0 0 14px #00f0ff;pointer-events:none;z-index:18;opacity:.95;transition:opacity .26s ease-out;';
+        range.appendChild(beam);
+        requestAnimationFrame(() => { beam.style.opacity = '0'; });
+        setTimeout(() => { if (beam.parentNode) beam.parentNode.removeChild(beam); }, 300);
+      }
+
+      const targets = G.getTargets();
+      const cands = [];
+      for (let i = 0; i < targets.length; i++){
+        const t = targets[i];
+        const c = G.getElCenter(t.el);
+        const rx = (c.x - rRect.left) - ox;
+        const ry = (c.y - rRect.top) - oy;
+        const along = rx * ux + ry * uy;
+        if (along < 12) continue;
+        const perp = Math.abs(rx * (-uy) + ry * ux);
+        const rad = (t.el.offsetWidth || 64) * 0.5 * HIT_PAD;
+        if (perp <= rad) cands.push({ t, along });
+      }
+      cands.sort((a, b) => a.along - b.along);
+      const victims = cands.slice(0, MAX_PIERCE);
+      if (!victims.length){ G.miss(); return; }
+      victims.forEach(v => {
+        const GG = Game._internals;
+        if (!GG || !GG.getGame()) return;
+        if (GG.getTargets().indexOf(v.t) === -1) return;
+        GG.hitTargetNoMiss(v.t);
+      });
+    },
+    isOnCooldown: function(){ return now() - rgLastFire < COOLDOWN_MS; },
+    getCooldownLeft: function(){ return Math.max(0, COOLDOWN_MS - (now() - rgLastFire)); },
+    reset: function(){ rgLastFire = -1e9; }
+  });
+
 })();

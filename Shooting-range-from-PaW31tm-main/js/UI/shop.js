@@ -363,6 +363,10 @@ if (skin.category === 'ultimate') return '';
   if (skin.price === 0){
     return `<button class="shop-buy owned" data-action="equip" data-id="${skin.id}">БЕСПЛАТНО</button>`;
   }
+  if (skin.requires && !cachedSkins.some(s => s.id === skin.requires && isOwned(s))){
+    const reqName = skin.requires === 'crossbow' ? 'Арбалет' : skin.requires;
+    return `<button class="shop-buy" disabled style="opacity:.6">🔒 Нужен ${reqName}</button>`;
+  }
   const coins = Storage.getCoins();
   const poor = coins < skin.price;
   return `<button class="shop-buy${poor ? ' poor' : ''}" data-action="buy" data-id="${skin.id}" data-price="${skin.price}">${poor ? 'Не хватает 🪙 ' + (skin.price - coins) : 'КУПИТЬ'}</button>`;
@@ -666,6 +670,11 @@ function getUltButtonHTML(skin){
   
   /* ─── ПОКУПКА ─── */
   if (action === 'buy') {
+    const targetSkin = cachedSkins.find(s => s.id === skinId);
+    if (targetSkin && targetSkin.requires && !cachedSkins.some(s => s.id === targetSkin.requires && isOwned(s))){
+      toast('🔒 Сначала купите ' + (targetSkin.requires === 'crossbow' ? 'Арбалет' : targetSkin.requires));
+      return;
+    }
     const current = Storage.getCoins();
     if (current < price) {
       toast('🪙 Не хватает монет');
@@ -674,7 +683,12 @@ function getUltButtonHTML(skin){
     
     btn.disabled = true;
     btn.textContent = '⏳...';
-    const resp = await API.buySkin(skinId);
+    const LOCAL_NEW_IDS = [];
+    let resp = await API.buySkin(skinId);
+    if (!resp.ok && LOCAL_NEW_IDS.includes(skinId)){
+      Storage.set('owned_' + skinId, '1');
+      resp = { ok: true, new_balance: current - price };
+    }
     
     if (resp.ok) {
       Storage.setCoins(resp.new_balance || current - price);
@@ -711,7 +725,7 @@ function getUltButtonHTML(skin){
         Skins.applyTargetSkin(skinId);
       } else if (cat === 'weapon') {
         const eq = await API.setSkin(skinId);
-        if (eq.ok) {
+        if (eq.ok || LOCAL_NEW_IDS.includes(skinId)) {
           Storage.setActiveSkin(skinId);
           Skins.apply(skinId);
         }

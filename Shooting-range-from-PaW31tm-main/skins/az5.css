@@ -1,0 +1,68 @@
+/* ═══════════════════════════════════════════════════════════════
+   СКИН: ПРОТОКОЛ АЗ-5 (az5_proto)
+   Оранжево-чёрная предупреждающая лента, мигающие аварийные лампы
+   и периодический зелёный «радиоактивный» выстрел.
+   ═══════════════════════════════════════════════════════════════ */
+
+@keyframes az5LedBlink {
+  0%, 45%  { box-shadow: 0 0 6px #ff3020, 0 0 16px rgba(255, 60, 20, .85); background: #ff4528; }
+  50%, 95% { box-shadow: 0 0 4px #ff9a20, 0 0 10px rgba(255, 150, 30, .55); background: #2d1810; }
+  100%     { box-shadow: 0 0 6px #ff3020, 0 0 16px rgba(255, 60, 20, .85); background: #ff4528; }
+}
+
+body.skin-az5_proto {
+  --r-stock: #1b1d22;
+  --r-grip: #14161a;
+  --r-receiver: #23262c;
+  --r-receiver-inset: #e87218;
+  --r-barrel: #2b3038;
+  --r-barrel-sh: #ff7b1c;
+  --r-front-sight: #ff3a28;
+  --r-rear-sight: #ff9420;
+  --r-muzzle: #ff7020;
+  --r-muzzle-border: #191a1d;
+  --r-glow: 0 0 12px rgba(255, 110, 24, .75);
+}
+
+/* Оранжево-чёрная аварийная лента на корпусе и прикладе */
+body.skin-az5_proto .rifle-stock,
+body.skin-az5_proto .rifle-receiver {
+  background-image: repeating-linear-gradient(
+    -45deg,
+    #16171a 0px,
+    #16171a 7px,
+    #f07c19 7px,
+    #f07c19 14px
+  ) !important;
+  border: 1px solid #0d0e11;
+}
+
+/* Мигающая аварийная лампочка на прицеле */
+body.skin-az5_proto .rifle-front-sight {
+  animation: az5LedBlink 1.1s steps(1) infinite;
+}
+
+/* Периодическая «радиоактивная» зелёная вспышка и свечение пули */
+body.skin-az5_proto.az5-rad-pulse #rifleWrap {
+  filter: drop-shadow(0 0 14px rgba(80, 255, 110, .85));
+}
+body.skin-az5_proto.az5-rad-pulse #muzzleFlash.fire {
+  background: radial-gradient(circle, #e8ffe8 0%, #5dff74 38%, rgba(20, 200, 60, .65) 68%, transparent 100%) !important;
+  box-shadow: 0 0 26px rgba(70, 255, 95, .95) !important;
+}
+body.skin-az5_proto.az5-rad-pulse .bullet {
+  background: #6aff7a !important;
+  box-shadow: 0 0 12px rgba(70, 255, 95, .95), 0 0 22px rgba(40, 220, 75, .7) !important;
+}
+
+/* Превью в магазине */
+.shop-prev.weapon-az5_proto {
+  background: repeating-linear-gradient(
+    -45deg,
+    #16171a 0px,
+    #16171a 8px,
+    #f07c19 8px,
+    #f07c19 16px
+  );
+  box-shadow: 0 0 10px rgba(255, 120, 25, .45);
+}
